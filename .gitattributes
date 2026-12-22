@@ -1,0 +1,5 @@
+*.js linguist-vendored=false
+lib/** linguist-vendored
+*-model.js linguist-generated
+equipment-models.js linguist-generated
+twin-data.* linguist-generated
