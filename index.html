@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Substation digital twin</title>
+<title>Substation Digital Twin</title>
 <meta name="claude:search" content="Interactive web digital twin of a 220/132/33/11 kV substation. A 3D model of the yard shows animated current flowing along every conductor, with clickable equipment that reports live voltage, current and power. A single-line diagram, breaker controls, fault simulation, power balance and an equipment list work like a small SCADA screen.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1114);--ink:light-dark(#15191c,#e9edf0);--mute:light-dark(#5d666d,#9aa4ab);--line:light-dark(#e2e6e9,#252b30);--card:light-dark(#f4f6f7,#161b1f);
@@ -102,7 +102,7 @@ footer{padding:20px 0 40px}
 <div class="wrap">
 <header>
   <div>
-    <h1>Substation digital twin</h1>
+    <h1>Substation Digital Twin</h1>
     <p id="headline">Loading the yard model…</p>
   </div>
   <p class="note" style="margin:0">220 kV in · 132 kV double bus · 33 kV GIS · 11 kV distribution · simulated clock <b id="clock">--:--</b></p>
@@ -705,7 +705,7 @@ function focus(id){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vecto
   const dir=camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
 const col=new THREE.Color();
 function frame(now){
-  const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);
+  const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);if((texTick+=dt)>1){texTick=0;applySurfaceTextures()}
   if(fly){const k=Math.min(1,(now-fly.s)/900),e=k<.5?2*k*k:1-(-2*k+2)**2/2;camera.position.lerpVectors(fly.p0,fly.p,e);controls.target.lerpVectors(fly.t0,fly.t,e);if(k>=1)fly=null}
   controls.update();
   for(const w of wireObjs){
@@ -839,6 +839,53 @@ function paintTrend(){
   svg.innerHTML=`<line x1="0" x2="${w}" y1="${h-6}" y2="${h-6}" stroke="var(--line)"/><polyline points="${pts}" fill="none" stroke="var(--v220)" stroke-width="2"/><text x="${w-4}" y="14" text-anchor="end" font-size="12" fill="var(--mute)">${f1(hist[hist.length-1],1)} MW now · max ${f1(Math.max(...hist),1)}</text>`;
 }
 let lastWired=null;
+// ---- surface textures: world-space (triplanar) detail on every untextured material; shapes and UVs untouched ----
+let texTick=1;const TEX={};
+function tileNoise(N,seed,oct){let r=seed;const rnd=()=>((r=Math.imul(r^r>>>15,2246822507)+0x9e3779b9|0)>>>0)/4294967296;
+  const out=new Float32Array(N*N);let amp=1,tot=0;
+  for(let o=0;o<oct;o++){const P=4<<o,g=new Float32Array(P*P);for(let i=0;i<P*P;i++)g[i]=rnd();
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){const fx=x/N*P,fy=y/N*P,x0=fx|0,y0=fy|0,tx=fx-x0,ty=fy-y0,sx=tx*tx*(3-2*tx),sy=ty*ty*(3-2*ty);
+      const a=g[y0*P+x0],b=g[y0*P+(x0+1)%P],c=g[((y0+1)%P)*P+x0],d=g[((y0+1)%P)*P+(x0+1)%P];out[y*N+x]+=amp*((a+(b-a)*sx)*(1-sy)+(c+(d-c)*sx)*sy)}
+    tot+=amp;amp*=.55}
+  for(let i=0;i<N*N;i++)out[i]/=tot;return out}
+function makeDetail(kind){
+  const N=256,cv=document.createElement('canvas');cv.width=cv.height=N;const cx=cv.getContext('2d'),im=cx.createImageData(N,N);
+  const A=tileNoise(N,kind.length*977+13,6),B=tileNoise(N,kind.length*131+7,4);let r=kind.length*7919;const rnd=()=>((r=Math.imul(r^r>>>13,1274126177)+1013904223|0)>>>0)/4294967296;
+  let sp=null;if(kind==='metal'){ // galvanising spangle: flat crystal cells of slightly different brightness
+    const K=70,pts=[];for(let i=0;i<K;i++)pts.push([rnd()*N,rnd()*N,rnd()]);sp=new Float32Array(N*N);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){let bd=1e9,bv=0;for(const p of pts){let dx=Math.abs(x-p[0]),dy=Math.abs(y-p[1]);dx=Math.min(dx,N-dx);dy=Math.min(dy,N-dy);const d=dx*dx+dy*dy;if(d<bd){bd=d;bv=p[2]}}sp[y*N+x]=bv}}
+  const C=tileNoise(N,kind.length*53+29,3),col=new Float32Array(N);{const P=48,g0=[];for(let i=0;i<P;i++)g0.push(rnd());for(let x=0;x<N;x++){const fx=x/N*P,x0=fx|0,t=fx-x0,u=t*t*(3-2*t);col[x]=g0[x0]+(g0[(x0+1)%P]-g0[x0])*u}}
+  const grime=new Float32Array(N*N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x,st=Math.max(0,col[x]-.55)*2.2*(.4+.6*C[((y>>2)%N)*N+x]);grime[i]=Math.min(1,Math.max(0,(C[i]-.48)*2.4)+st)}
+  for(let i=0;i<N*N;i++){let a=A[i],b=B[i],g=rnd();let alb,rough;
+    if(kind==='metal'){alb=.5+.55*(a-.5)+.22*(sp[i]-.5)+.06*(g-.5);rough=.5+.8*(b-.5)+.15*(sp[i]-.5)}
+    else if(kind==='concrete'){alb=.5+.9*(a-.5)+.18*(g-.5)-(g>.985?.35:0);rough=.5+.5*(b-.5)}
+    else if(kind==='dark'){alb=.5+.6*(a-.5)+.25*(g-.5);rough=.5+.6*(b-.5)}
+    else {alb=.5+.45*(a-.5)+.05*(g-.5);rough=.5+.7*(b-.5)}
+    const o=i*4;im.data[o]=Math.max(0,Math.min(255,alb*255));im.data[o+1]=Math.max(0,Math.min(255,rough*255));im.data[o+2]=Math.max(0,Math.min(255,grime[i]*255));im.data[o+3]=255}
+  cx.putImageData(im,0,0);const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t}
+// strength: albedo contrast, roughness swing, metres per tile
+// matched to the site photos (D:/SIEMENS_ENERGY/Photos_&_Videos): matte weathered galvanised steel with brown grime,
+// stained concrete/plaster, glazed dark porcelain, pebble-grey painted GIS enclosures
+// [albedo contrast, roughness swing, metres per tile, grime amount, roughness bias, grime tint]
+const TEX_KIND={metal:[.26,.45,1.6,.38,1.22,[.78,.68,.55]],concrete:[.3,.3,3,.55,1.05,[.55,.6,.55]],dark:[.3,.5,.7,.15,.85,[.7,.6,.5]],paint:[.1,.35,1.4,.14,1,[.8,.78,.72]]};
+function texKind(m,o){const n=(m.name||'').toLowerCase(),c=m.color.clone().convertLinearToSRGB(),h={};c.getHSL(h);
+  if(/concrete/.test(n))return 'concrete';if(o&&o.userData.cid==='GIS'&&(m.metalness>=.25||m.isMeshPhysicalMaterial))return 'paint';if(/glass/.test(n))return 'paint';
+  if(h.l<.14)return 'dark';if(m.metalness>=.25||(h.s<.14&&h.l>.3))return h.s<.14&&m.metalness<.12&&m.roughness>.8?'concrete':'metal';return 'paint'}
+function applySurfaceTextures(){
+  if(!scene)return;const TRX=new Set(['T1','T2','T3','T4']); // power transformers keep their original colours
+  scene.traverse(o=>{if(!o.isMesh||!o.material)return;
+    let ids=o.userData.cids?o.userData.cids.filter(Boolean):(o.userData.cid?[o.userData.cid]:[]);for(let p=o.parent;!ids.length&&p;p=p.parent)if(p.userData&&p.userData.cid)ids=[p.userData.cid];
+    if(ids.length&&ids.every(i=>TRX.has(i)))return;
+    for(const m of [].concat(o.material)){
+    if(m.userData.tri||m.map||!m.isMeshStandardMaterial||!m.color)continue;m.userData.tri=1;
+    const k=texKind(m,o),[amp,ramp,tile,gr,rb,tint]=TEX_KIND[k];TEX[k]=TEX[k]||makeDetail(k);
+    m.onBeforeCompile=sh=>{sh.uniforms.triMap={value:TEX[k]};sh.uniforms.triP={value:new THREE.Vector3(amp,ramp,1/tile)};sh.uniforms.triG={value:new THREE.Vector4(tint[0],tint[1],tint[2],gr)};sh.uniforms.triRB={value:rb};
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTriP;varying vec3 vTriN;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nmat4 triM=modelMatrix;\n#ifdef USE_INSTANCING\ntriM=modelMatrix*instanceMatrix;\n#endif\nvTriP=(triM*vec4(transformed,1.0)).xyz;vTriN=normalize(mat3(triM)*objectNormal);');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D triMap;uniform vec3 triP;uniform vec4 triG;uniform float triRB;varying vec3 vTriP;varying vec3 vTriN;\nvec4 triS(){vec3 w=pow(abs(normalize(vTriN)),vec3(4.0));w/=w.x+w.y+w.z;vec3 p=vTriP*triP.z;return texture2D(triMap,p.zy)*w.x+texture2D(triMap,p.zx)*w.y+texture2D(triMap,p.xy)*w.z;}')
+        .replace('#include <color_fragment>','#include <color_fragment>\nvec4 triT=triS();diffuseColor.rgb*=1.0+triP.x*(triT.r*2.0-1.0);diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*triG.rgb,triG.a*triT.b);')
+        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*triRB*(1.0+triP.y*(triT.g*2.0-1.0)),0.04,1.0);')};
+    m.customProgramCacheKey=()=>'tri';m.needsUpdate=true}})}
 // ---- overload protection: demand above 85 % trips every breaker and the equipment arcs ----
 const TRIP_AT=85;let tripped=false,needRestart=false,sparks=null,emitters=[],emitT=0;
 function overloadTrip(){
