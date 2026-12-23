@@ -43,6 +43,8 @@ button{min-height:40px;padding:6px 12px;border:1px solid var(--line);background:
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--v220);outline-offset:2px}
 button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button.warn{border-color:var(--bad);color:var(--bad)}
+button.restart{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:600;animation:rpulse 1.2s ease-in-out infinite}
+@keyframes rpulse{50%{box-shadow:0 0 0 6px rgba(240,80,70,.25)}}
 aside{padding:14px 16px;display:flex;flex-direction:column;gap:14px;border-left:1px solid var(--line)}
 @media(max-width:980px){aside{border-left:0}}
 #card h3{margin:0;font:800 22px/1.15 Archivo,sans-serif}
@@ -138,6 +140,7 @@ footer{padding:20px 0 40px}
       <div class="row"><label style="margin:0"><input id="auto" type="checkbox" checked> Follow daily load curve</label></div>
     </div>
     <div class="row">
+      <button id="restart" class="restart" style="display:none">Restart station</button>
       <button id="resetall">Close all breakers</button>
       <button id="pause">Pause flow</button>
     </div>
@@ -205,7 +208,7 @@ let simT=8*3600, last=performance.now(), E={}, R={}, hist=[], battSoc=100, logN=
 /* ---------------- simulation ---------------- */
 const rat=()=>({t1:+$('r-t1').value||160,t2:+$('r-t2').value||50,t3:+$('r-t3').value||20,f1:+$('r-f1').value||0,f2:+$('r-f2').value||0,f3:+$('r-f3').value||0,q:+$('r-q').value||0});
 const tloss=(s,sr)=>sr*(0.0006+0.0045*(s/sr)**2);
-const dayCurve=t=>{const h=t/3600%24;return 0.52+0.22*Math.exp(-((h-10)**2)/8)+0.33*Math.exp(-((h-19.5)**2)/5)-0.12*Math.exp(-((h-3.5)**2)/6)};
+const dayCurve=t=>{const h=t/3600%24;return (83/85.0003)*(0.52+0.22*Math.exp(-((h-10)**2)/8)+0.33*Math.exp(-((h-19.5)**2)/5)-0.12*Math.exp(-((h-3.5)**2)/6))}; // evening peak 83 %, below the 85 % overload trip
 let jitter=1;
 function simulate(){
   const s=S.sw, r=rat(), lf=S.load/100*jitter;
@@ -401,7 +404,7 @@ function initThree(){
   let np=0;
   for(const w of all){
     const v=w.p.map(q=>V3(q[0],q[1],q[2]));let len=0;const cum=[0];for(let i=1;i<v.length;i++){len+=v[i].distanceTo(v[i-1]);cum.push(len)}
-    const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(v),new THREE.LineBasicMaterial({color:0x4a535a}));line.material.userData.lin=1;scene.add(line);
+    const line=wireTube(v);scene.add(line);
     const n=Math.max(1,Math.round(len/2.6));wireObjs.push({...w,v,cum,len,line,n,off:np,ph:Math.random()});np+=n;
   }
   ptsPos=new Float32Array(np*3);ptsCol=new Float32Array(np*3);
@@ -453,6 +456,74 @@ const T1_TOPS=[[29.27,8.15,12.92],[31.06,8.15,12.92],[32.84,8.15,12.92]]; /* cap
 function pipeRoute(A,B,yk,zt){return [A,[A[0],yk,A[2]],[A[0],yk,zt],[B[0],yk,zt],[B[0],yk,B[2]],B]} // twin coords, orthogonal runs
 function lifted(r){const o=[];for(let i=1;i<r.length;i++){const a=r[i-1],b=r[i],n=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/.8));
   for(let j=(i>1?1:0);j<=n;j++){const t=j/n;o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t+PIPE_R+.06,a[2]+(b[2]-a[2])*t])}}return o}
+function addEndGantryStrings(){ // end bus gantries: strain strings on the bare face too (bus conductors land there on the east end)
+  const Z1=[-89.97,-93.27,-96.58],Z2=[-104.3,-107.6,-110.91];
+  for(const [x,dir,zs] of [[36.85,1,Z1],[36.98,1,Z2],[-35.44,1,Z1],[-35.31,1,Z2]])
+    for(const z of zs)strings.push([[x+dir*2.24,9.51,z],[x,9.02,z]]);
+  // tall bay gantries (A, B, C, D): strings on the face the span from the outgoing gantry lands on, same as the far gantry
+  for(const xs of [[20.52,23.09,25.66],[31.64,34.21,36.78],[-27.21,-24.64,-22.07],[-16.09,-13.52,-10.95]])
+    for(const x of xs)strings.push([[x,11.88,-52.48],[x,11.31,-50.36]]);
+  // tall feeder F1 gantry: strings on the south face where the feeder conductors come up from the bay
+  for(const [x,z] of [[-3.94,-57.79],[-1.37,-57.84],[1.2,-57.88]])strings.push([[x,13.4,z+1.65],[x,12.56,z]]);
+}
+function lineGantryJumpers(){ // 220 kV line gantries: span -> outer string tip, U jumper under the beam -> inner string tip -> drop to the CVT
+  const PH={'Line_Bay_West':[20.1,22.65,25.22],'Line_Bay_East':[31.1,33.65,36.22]},TN=72.6,TS=68.8,TY=9.33;
+  const near=(a,b,t)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<t;
+  const bez=(P,n)=>{const out=[];for(let i=0;i<=n;i++){const t=i/n;let q=P.map(p=>p.slice());while(q.length>1)q=q.slice(1).map((p,k)=>p.map((v,j)=>q[k][j]*(1-t)+v*t));out.push(q[0])}return out};
+  const add=[];
+  for(const g in PH)PH[g].forEach(x=>{const N=[x,TY,TN],S=[x,TY,TS];let e=null;
+    for(const w of wires){if(w.g!==g)continue;const L=w.p.length,a=w.p[0],b=w.p[L-1];
+      if(near(b,[x,9.36,70.97],.3)){e=w.e;const d=[N[0]-b[0],N[1]-b[1],N[2]-b[2]];w.p=w.p.map((q,i)=>{const t=(i/(L-1))**2;return [q[0]+d[0]*t,q[1]+d[1]*t,q[2]+d[2]*t]})}
+      else if(near(a,[x,7.11,70.71],.7)){w.p=bez([S,[S[0],S[1]-1.1,S[2]-.5],[b[0],b[1]+1.4,b[2]-.3],b],14)}}
+    if(e)add.push({e,g,p:bez([N,[x,TY-1.2,TN+.25],[x,TY-3.6,70.7],[x,TY-1.2,TS-.25],S],22)})});
+  wires.push(...add);
+}
+function stringTips(){ // rod ends of the gantry model's insulator strings, placed exactly as loadGantries places the model
+  const MT=[[-2.953,10.926,2.441],[-2.953,10.974,-2.494],[-.001,10.926,2.441],[-.001,11.157,-2.47],[3.004,10.926,2.441],[3.004,11.157,-2.47]];
+  const mc=[0,0,.97],ms=[14.2,15,6.94],T=[];
+  for(const c of comps){if(c.kind!=='gantry')continue;
+    for(const p of c.parts){const [x0,y0,z0,x1,y1,z1]=p.b,sx=x1-x0,sz=z1-z0,h=y1-Math.max(0,y0),along=sx>=sz,L=Math.max(sx,sz),W=Math.min(sx,sz),n=Math.max(1,Math.round(L/16)),seg=L/n;
+      for(let i=0;i<n;i++){const u=-L/2+seg*(i+.5),cx=(x0+x1)/2+(along?u:0),cz=-((z0+z1)/2+(along?0:u));
+        for(const m of MT){const lx=(m[0]-mc[0])*seg/ms[0],ly=m[1]*h/ms[1],lz=(m[2]-mc[2])*W/ms[2];
+          const wx=along?lx:lz,wz=along?lz:-lx;T.push([cx+wx,Math.max(0,y0)+ly,-(cz+wz),c.id])}}}}
+  return T;
+}
+function snapToStrings(){ // every conductor that ends at a gantry beam lands on a string's rod end
+  const T=stringTips(),D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  const onWire=(e,self)=>wires.some(w=>w!==self&&w.p.some((q,i)=>i>0&&i<w.p.length-1&&D(q,e)<.35));
+  const moves=[];
+  for(const w of wires){const L=w.p.length;if(L<2)continue;
+    for(const end of [0,L-1]){const e=w.p[end],o=w.p[end?0:L-1];if(e[1]<8.3)continue;
+      const mid=w.p[Math.floor(L/2)],cand=T.filter(t=>D(t,e)<3.8&&Math.abs(t[1]-e[1])<3.2);if(!cand.length)continue;
+      cand.sort((a,b)=>(D(a,e)+.35*D(a,mid))-(D(b,e)+.35*D(b,mid)));const t=cand[0],dd=D(t,e);
+      if(dd>2.2&&!(o[1]<e[1]-1&&!onWire(e,w)))continue;
+      moves.push([w,end,t])}}
+  for(const [w,end,t] of moves){const L=w.p.length,e=w.p[end],d=[t[0]-e[0],t[1]-e[1],t[2]-e[2]];
+    w.p=w.p.map((q,i)=>{const k=(end?i/(L-1):1-i/(L-1))**2;return [q[0]+d[0]*k,q[1]+d[1]*k,q[2]+d[2]*k]})}
+  // a short lead from a string tip to a junction under the beam: drop it and move the junction onto the tip
+  const isTip=e=>T.some(t=>D(t,e)<.01),drop=new Set();
+  for(const w of wires){const L=w.p.length,a=w.p[0],b=w.p[L-1];for(const [t,e] of [[a,b],[b,a]]){
+    if(!isTip(t)||isTip(e)||e[1]<8.3||D(t,e)>4)continue;
+    const others=wires.filter(v=>v!==w&&!drop.has(v)&&[0,v.p.length-1].some(j=>D(v.p[j],e)<.05&&D(v.p[v.p.length-1-j],t)>.05));if(!others.length)continue;
+    drop.add(w);for(const v of wires)if(v!==w&&D(v.p[0],t)<.01&&D(v.p[v.p.length-1],e)<.05||v!==w&&D(v.p[v.p.length-1],t)<.01&&D(v.p[0],e)<.05)drop.add(v);
+    for(const v of others){const M=v.p.length,end=D(v.p[0],e)<.05?0:M-1,d=[t[0]-e[0],t[1]-e[1],t[2]-e[2]];
+      v.p=v.p.map((q,i)=>{const k=(end?i/(M-1):1-i/(M-1))**2;return [q[0]+d[0]*k,q[1]+d[1]*k,q[2]+d[2]*k]})}}}
+  wires=wires.filter(w=>!drop.has(w));
+
+}
+function ctStuds(){ // live-tank CTs (tower11 model): conductors enter and leave at the centre of the head studs, straight along the stud
+  const m=window.EQUIPMENT_MODELS&&window.EQUIPMENT_MODELS.tower11;if(!m)return;
+  const ST=[[-.9778,3.0788,-.5173],[-.5987,3.0802,-.5227]],D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  for(const it of m.inst){const M=it.m,tp=ST.map(s=>{const w=[0,1,2].map(r=>M[r*4]*s[0]+M[r*4+1]*s[1]+M[r*4+2]*s[2]+M[r*4+3]);return [w[0],w[1],-w[2]]});
+    tp.forEach((t,k)=>{const o=tp[1-k],l=D(t,o),dir=[(t[0]-o[0])/l,(t[1]-o[1])/l,(t[2]-o[2])/l];
+      let best=null,bd=.4;for(const w of wires)for(const end of [0,w.p.length-1]){const dd=D(w.p[end],t);if(dd<bd){bd=dd;best=[w,end]}}
+      if(!best)return;const [w,end]=best,L=w.p.length,e=w.p[end],d=[t[0]-e[0],t[1]-e[1],t[2]-e[2]];
+      let p=w.p.map((q,i)=>{const kk=(end?i/(L-1):1-i/(L-1))**2;return [q[0]+d[0]*kk,q[1]+d[1]*kk,q[2]+d[2]*kk]});
+      const lead=[t[0]+dir[0]*.22,t[1],t[2]+dir[2]*.22];
+      if(end){p.splice(L-1,0,lead)}else{p.splice(1,0,lead)}
+      for(const w2 of wires)if(w2!==w&&D(w2.p[0],w.p[0])<.02&&D(w2.p[w2.p.length-1],w.p[L-1])<.02)w2.p=p.map(q=>q.slice());
+      w.p=p})}
+}
 function gisRewire(){ // conductors: line-bay sealing ends -> GIS bay-side pipes; GIS transformer-side pipes -> T1 HV bushings
   // CT <-> breaker leads land on the ends of the breaker's top pipe (twin breaker model sits .25 higher than the USD one)
   wires.forEach(w=>{if(!/Line_Bay/.test(w.g||''))return;[0,w.p.length-1].forEach(i=>{const e=w.p[i];if(e[1]<6.8||e[1]>6.95)return;
@@ -487,6 +558,32 @@ function gisRewire(){ // conductors: line-bay sealing ends -> GIS bay-side pipes
     for(let i=1;i<r.length;i++){const a=r[i-1],b=r[i],L=Math.hypot(b[0]-a[0],b[2]-a[2]),n=Math.floor(L/3.5);for(let j=1;j<=n;j++){const u=j/(n+1);gisSup.push([a[0]+(b[0]-a[0])*u,yd,a[2]+(b[2]-a[2])*u,0])}}
     gisSup.push([xb,yd,zb,1])});
 }
+const GIS_SMOOTH={iter:6,crease:38}; // pipe smoothing: Taubin passes on curved areas only, then creased smooth normals
+function smoothGIS(pos,idx,o){
+  const nv=pos.length/3,nf=idx.length/3,fn=new Float32Array(nf*3),fa=new Float32Array(nf);
+  const faceN=()=>{for(let f=0;f<nf;f++){const a=idx[f*3]*3,b=idx[f*3+1]*3,c=idx[f*3+2]*3;
+    const ux=pos[b]-pos[a],uy=pos[b+1]-pos[a+1],uz=pos[b+2]-pos[a+2],vx=pos[c]-pos[a],vy=pos[c+1]-pos[a+1],vz=pos[c+2]-pos[a+2];
+    let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.hypot(x,y,z)||1e-9;fn[f*3]=x/l;fn[f*3+1]=y/l;fn[f*3+2]=z/l;fa[f]=l}};
+  // vertex -> faces and vertex -> neighbours (CSR)
+  const cnt=new Uint32Array(nv+1);for(let i=0;i<idx.length;i++)cnt[idx[i]+1]++;for(let v=0;v<nv;v++)cnt[v+1]+=cnt[v];
+  const vf=new Uint32Array(idx.length),fill=cnt.slice(0,nv);for(let i=0;i<idx.length;i++)vf[fill[idx[i]]++]=(i/3)|0;
+  faceN();const cs=Math.cos(o.crease*Math.PI/180);
+  // a vertex is smoothable when all its faces bend gently (curved pipe wall), not on a flange edge / sharp corner
+  const ok=new Uint8Array(nv);for(let v=0;v<nv;v++){let mn=1;const f0=vf[cnt[v]];
+    for(let k=cnt[v];k<cnt[v+1];k++){const f=vf[k];for(let j=k+1;j<cnt[v+1];j++){const g=vf[j];mn=Math.min(mn,fn[f*3]*fn[g*3]+fn[f*3+1]*fn[g*3+1]+fn[f*3+2]*fn[g*3+2])}}
+    ok[v]=cnt[v+1]-cnt[v]>=3&&mn>cs?1:0}
+  const tmp=new Float32Array(pos.length);
+  const pass=w=>{tmp.set(pos);for(let v=0;v<nv;v++){if(!ok[v])continue;let sx=0,sy=0,sz=0,n=0;
+    for(let k=cnt[v];k<cnt[v+1];k++){const f=vf[k];for(let j=0;j<3;j++){const u=idx[f*3+j];if(u===v)continue;sx+=pos[u*3];sy+=pos[u*3+1];sz+=pos[u*3+2];n++}}
+    if(!n)continue;tmp[v*3]+=w*(sx/n-pos[v*3]);tmp[v*3+1]+=w*(sy/n-pos[v*3+1]);tmp[v*3+2]+=w*(sz/n-pos[v*3+2])}pos.set(tmp)};
+  for(let i=0;i<o.iter;i++){pass(.5);pass(-.53)}   // Taubin: smooths bumps without shrinking the pipes
+  faceN();
+  // creased normals: each corner averages only the neighbouring faces that bend less than the crease angle
+  const P=new Float32Array(nf*9),N=new Float32Array(nf*9);
+  for(let f=0;f<nf;f++)for(let j=0;j<3;j++){const v=idx[f*3+j],o9=f*9+j*3;P[o9]=pos[v*3];P[o9+1]=pos[v*3+1];P[o9+2]=pos[v*3+2];
+    let x=0,y=0,z=0;for(let k=cnt[v];k<cnt[v+1];k++){const g=vf[k];if(fn[f*3]*fn[g*3]+fn[f*3+1]*fn[g*3+1]+fn[f*3+2]*fn[g*3+2]<cs)continue;x+=fn[g*3]*fa[g];y+=fn[g*3+1]*fa[g];z+=fn[g*3+2]*fa[g]}
+    const l=Math.hypot(x,y,z)||1;N[o9]=x/l;N[o9+1]=y/l;N[o9+2]=z/l}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('normal',new THREE.BufferAttribute(N,3));return g}
 function loadGIS220(){
   const D=window.GIS220_MODEL,c=byId.GIS;if(!D||!c||!groups.GIS)return;
   const dec=(b,T)=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new T(u.buffer)};
@@ -495,8 +592,8 @@ function loadGIS220(){
   const L=D.sz[0],Wd=D.sz[1],s=Math.min(hx/L,hz/Wd)*.94*GIS_SCALE,mx=D.mn[0]+L/2,my=D.mn[1]+Wd/2;
   for(let i=0;i<n;i++){const X=D.mn[0]+q[i*3]/65535*D.sz[0],Y=D.mn[1]+q[i*3+1]/65535*D.sz[1],Z=D.mn[2]+q[i*3+2]/65535*D.sz[2];
     pos[i*3]=cx+(X-mx)*s;pos[i*3+1]=(Z-D.mn[2])*s+.02;pos[i*3+2]=-cz+(Y-my)*s}
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(dec(D.i,Uint32Array),1));geo.computeVertexNormals();
-  const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(0xb9c2c8).convertSRGBToLinear(),metalness:.45,roughness:.38,flatShading:true,side:THREE.DoubleSide}));
+  const geo=smoothGIS(pos,dec(D.i,Uint32Array),GIS_SMOOTH);
+  const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(0xb9c2c8).convertSRGBToLinear(),metalness:.45,roughness:.38,side:THREE.DoubleSide}));
   m.material.userData.lin=1;m.castShadow=m.receiveShadow=true;m.userData.cid='GIS';scene.add(m);pickables.push(m);
   // grow the hall walls around the larger model
   geo.computeBoundingBox();const bb=geo.boundingBox,pad=.7,x0=Math.min(bb.min.x-pad,b[0]),x1=Math.max(bb.max.x+pad,b[3]),z0=Math.min(bb.min.z-pad,-b[5]),z1=Math.max(bb.max.z+pad,-b[2]),h=b[4];
@@ -505,7 +602,7 @@ function loadGIS220(){
     const w=new THREE.Mesh(GB,M.wall);w.scale.set(sx,h,sz);w.position.set(px,h/2,pz);w.castShadow=w.receiveShadow=true;w.userData.cid='GIS';scene.add(w);pickables.push(w)}
 }
 function loadStrings(){ // insulator tension strings that the USD adds on gantry faces
-  if(!strings.length)return;const parts=[],q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),m4=new THREE.Matrix4(),sc=new THREE.Vector3();
+  if(!strings.length||window.GANTRY_BOTH_SIDES)return; /* the gantry model already carries strings on both faces */const parts=[],q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),m4=new THREE.Matrix4(),sc=new THREE.Vector3();
   const disc=new THREE.CylinderGeometry(.12,.12,.045,14),rod=new THREE.CylinderGeometry(.022,.022,1,6);
   const mi=new THREE.MeshStandardMaterial({color:new THREE.Color(0x2f8f6a).convertSRGBToLinear(),roughness:.25,metalness:.1});mi.userData.lin=1;
   const mr=new THREE.MeshStandardMaterial({color:new THREE.Color(0x9aa3a8).convertSRGBToLinear(),roughness:.5,metalness:.6});mr.userData.lin=1;
@@ -544,12 +641,28 @@ function loadGisPipes(){ // gas-insulated line ducts with flanges at every bend
   for(const j of gisJump){const m=new THREE.Mesh(new THREE.TubeGeometry(j.crv,80,.075,10,false),al);m.castShadow=true;m.userData.cid='T1';scene.add(m);pickables.push(m);
     const c=new THREE.Mesh(GC,fl);c.scale.set(.13,.3,.13);c.position.copy(V3(...j.clamp));const d=j.crv.getTangent(.85);c.quaternion.setFromUnitVectors(up,d);scene.add(c)}
 }
+function mergeByMaterial(root){ // one mesh per material instead of thousands of small Blender pieces (conductors dropped)
+  root.updateMatrixWorld(true);const by=new Map();
+  root.traverse(o=>{if(!o.isMesh||!o.material||/^Conductor/.test(o.material.name))return;const k=o.material.name;if(!by.has(k))by.set(k,{mat:o.material,list:[]});
+    const src=o.geometry,ix=src.index,N=ix?ix.count:src.attributes.position.count,g=new THREE.BufferGeometry();
+    for(const n of ['position','normal','uv']){const a=src.attributes[n];if(!a)continue;const sz=a.itemSize,arr=new Float32Array(N*sz),gf=[a.getX,a.getY,a.getZ];
+      for(let i=0;i<N;i++){const v=ix?ix.getX(i):i;for(let j=0;j<sz;j++)arr[i*sz+j]=gf[j].call(a,v)}g.setAttribute(n,new THREE.BufferAttribute(arr,sz))}
+    g.applyMatrix4(o.matrixWorld);if(!g.attributes.normal)g.computeVertexNormals();by.get(k).list.push(g)});
+  const out=new THREE.Group();
+  for(const {mat,list} of by.values()){const names=['position','normal','uv'].filter(n=>list.every(g=>g.attributes[n]));
+    const geo=new THREE.BufferGeometry();
+    for(const n of names){const sz=list[0].attributes[n].itemSize,tot=list.reduce((a,g)=>a+g.attributes[n].count,0),arr=new Float32Array(tot*sz);let off=0;
+      for(const g of list){const a=g.attributes[n];const gf=[a.getX,a.getY,a.getZ];for(let i=0;i<a.count;i++)for(let j=0;j<sz;j++)arr[(off+i)*sz+j]=gf[j].call(a,i);off+=a.count}
+      geo.setAttribute(n,new THREE.BufferAttribute(arr,sz))}
+    if(!names.includes('normal'))geo.computeVertexNormals();out.add(new THREE.Mesh(geo,mat))}
+  return out}
 function loadGantries(){
   if(!window.GANTRY_GLB_B64||!THREE.GLTFLoader)return;
   const bin=atob(window.GANTRY_GLB_B64),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
   new THREE.GLTFLoader().parse(buf.buffer,'',gl=>{
-    const tpl=gl.scene;tpl.traverse(o=>{if(o.isMesh){if((o.material&&o.material.name)==='Conductor')o.visible=false;o.castShadow=true;const mt=o.material;if(mt&&mt.metalness>.4){mt.metalness=.3;mt.roughness=Math.max(mt.roughness,.45)}}});
-    const mb=new THREE.Box3().setFromObject(tpl),ms=mb.getSize(new THREE.Vector3()),mc=mb.getCenter(new THREE.Vector3());
+    const tpl=mergeByMaterial(gl.scene);tpl.traverse(o=>{if(o.isMesh){o.castShadow=true;const mt=o.material;if(mt&&mt.metalness>.4){mt.metalness=.3;mt.roughness=Math.max(mt.roughness,.45)}}});
+    // fixed reference box (the original 15 m gantry) so beams and string tips stay where the USD conductors land
+    const mb=new THREE.Box3(new THREE.Vector3(-7.1,0,-2.5),new THREE.Vector3(7.1,15,4.44)),ms=mb.getSize(new THREE.Vector3()),mc=mb.getCenter(new THREE.Vector3());
     for(const c of comps){if(c.kind!=='gantry')continue;const g=groups[c.id];if(!g)continue;
       g.traverse(o=>{if(o.isMesh){const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1)}});g.clear();
       for(const p of c.parts){const [x0,y0,z0,x1,y1,z1]=p.b,sx=x1-x0,sz=z1-z0,h=y1-Math.max(0,y0),along=sx>=sz,L=Math.max(sx,sz),W=Math.min(sx,sz);
@@ -561,6 +674,9 @@ function loadGantries(){
     }
   },err=>console.warn('Gantry model failed to load',err));
 }
+function weld(pos,idx){const map=new Map(),np=[],rm=new Uint32Array(pos.length/3);
+  for(let v=0;v<pos.length/3;v++){const k=Math.round(pos[v*3]*2e4)+','+Math.round(pos[v*3+1]*2e4)+','+Math.round(pos[v*3+2]*2e4);let j=map.get(k);if(j===undefined){j=np.length/3;map.set(k,j);np.push(pos[v*3],pos[v*3+1],pos[v*3+2])}rm[v]=j}
+  const ni=new Uint32Array(idx.length);for(let i=0;i<idx.length;i++)ni[i]=rm[idx[i]];return {pos:new Float32Array(np),idx:ni}}
 function loadEquipment(){
   const D=window.EQUIPMENT_MODELS;if(!D)return;
   const owner={};for(const c of comps)for(const p of c.parts)owner[p.n]=c.id;owner._phase_tower='TWR';
@@ -572,8 +688,9 @@ function loadEquipment(){
   for(const t in D){const ty=D[t];
     for(const p of ty.parts){
       const q=dec(p.p,Uint16Array),pos=new Float32Array(q.length);for(let i=0;i<q.length;i++){const a=i%3;pos[i]=p.mn[a]+q[i]/65535*p.sz[a]}
-      const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(dec(p.i,p.w===32?Uint32Array:Uint16Array),1));geo.computeVertexNormals();
-      const mt=new THREE.MeshStandardMaterial({color:new THREE.Color(p.c[0],p.c[1],p.c[2]).convertLinearToSRGB(),metalness:Math.min(.3,p.m),roughness:.55,side:THREE.DoubleSide,flatShading:true});
+      let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(dec(p.i,p.w===32?Uint32Array:Uint16Array),1));geo.computeVertexNormals();
+      const smooth=t==='tower11';if(smooth){const W=weld(pos,dec(p.i,p.w===32?Uint32Array:Uint16Array));geo=smoothGIS(W.pos,W.idx,{iter:0,crease:p.c[0]+p.c[1]+p.c[2]===0?31:40})}
+      const mt=new THREE.MeshStandardMaterial({color:new THREE.Color(p.c[0],p.c[1],p.c[2]).convertLinearToSRGB(),metalness:Math.min(.3,p.m),roughness:.55,side:THREE.DoubleSide,flatShading:!smooth});
       const im=new THREE.InstancedMesh(geo,mt,ty.inst.length);
       ty.inst.forEach((it,k)=>{m4.set(...it.m);im.setMatrixAt(k,m4)});im.instanceMatrix.needsUpdate=true;
       im.castShadow=im.receiveShadow=true;im.userData.cids=ty.inst.map(it=>owner[it.n]);im.computeBoundingSphere&&im.computeBoundingSphere();
@@ -588,7 +705,7 @@ function focus(id){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vecto
   const dir=camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
 const col=new THREE.Color();
 function frame(now){
-  const dt=Math.min(.1,(now-last)/1000);last=now;
+  const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);
   if(fly){const k=Math.min(1,(now-fly.s)/900),e=k<.5?2*k*k:1-(-2*k+2)**2/2;camera.position.lerpVectors(fly.p0,fly.p,e);controls.target.lerpVectors(fly.t0,fly.t,e);if(k>=1)fly=null}
   controls.update();
   for(const w of wireObjs){
@@ -611,7 +728,12 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 function linearize(){scene.traverse(o=>{const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):[];for(const m of ms){if(m.userData.lin||!m.color)continue;m.userData.lin=1;m.color.convertSRGBToLinear()}})}
-function paintWires(){for(const w of wireObjs){const el=E[w.e];w.line.material.color.set(el&&el.on&&el.P>0.001?LV[w.lvl]:'#4a535a').convertSRGBToLinear();w.line.material.opacity=1}}
+const WIRE_R=.035; // conductor radius = the rod end of the gantry insulator strings
+function wireTube(v){const q=v.filter((p,i)=>i===0||p.distanceToSquared(v[i-1])>1e-6),mat=new THREE.MeshStandardMaterial({color:0x4a535a,metalness:.25,roughness:.45});mat.userData.lin=1;
+  if(q.length<2)return new THREE.Mesh(new THREE.BufferGeometry(),mat);
+  const c=new THREE.CurvePath();for(let i=1;i<q.length;i++)c.add(new THREE.LineCurve3(q[i-1],q[i]));
+  return new THREE.Mesh(new THREE.TubeGeometry(c,Math.max(2,(q.length-1)*2),WIRE_R,6,false),mat)}
+function paintWires(){for(const w of wireObjs){const el=E[w.e];w.line.material.color.set(el&&el.on&&el.P>0.001?'#d4d9de':'#4a535a').convertSRGBToLinear();w.line.material.opacity=1}}
 
 /* ---------------- selection & card ---------------- */
 function select(id,fromLabel){
@@ -717,8 +839,45 @@ function paintTrend(){
   svg.innerHTML=`<line x1="0" x2="${w}" y1="${h-6}" y2="${h-6}" stroke="var(--line)"/><polyline points="${pts}" fill="none" stroke="var(--v220)" stroke-width="2"/><text x="${w-4}" y="14" text-anchor="end" font-size="12" fill="var(--mute)">${f1(hist[hist.length-1],1)} MW now · max ${f1(Math.max(...hist),1)}</text>`;
 }
 let lastWired=null;
+// ---- overload protection: demand above 85 % trips every breaker and the equipment arcs ----
+const TRIP_AT=85;let tripped=false,needRestart=false,sparks=null,emitters=[],emitT=0;
+function overloadTrip(){
+  if(S.load<=TRIP_AT){tripped=false;return}
+  const closed=comps.filter(c=>c.sw&&S.sw[c.id]);if(!closed.length)return;
+  for(const c of closed)S.sw[c.id]=false;
+  if(!tripped)log(`Overload: demand ${S.load}% is above ${TRIP_AT}%. Protection tripped all ${closed.length} breakers. Press Restart station to bring it back.`,true);
+  tripped=true;needRestart=true;burstSparks();
+}
+function burstSparks(){
+  if(!scene)return;
+  if(!sparks){const N=6000,g=new THREE.BufferGeometry();
+    sparks={N,pos:new Float32Array(N*3),col:new Float32Array(N*3),vel:new Float32Array(N*3),life:new Float32Array(N),next:0};
+    sparks.pos.fill(-999);g.setAttribute('position',new THREE.BufferAttribute(sparks.pos,3));g.setAttribute('color',new THREE.BufferAttribute(sparks.col,3));
+    const cv=document.createElement('canvas');cv.width=cv.height=32;const cx=cv.getContext('2d'),gr=cx.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'#fff');gr.addColorStop(.35,'rgba(255,255,255,.8)');gr.addColorStop(1,'rgba(255,255,255,0)');cx.fillStyle=gr;cx.fillRect(0,0,32,32);
+    const m=new THREE.PointsMaterial({size:.38,map:new THREE.CanvasTexture(cv),vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});m.userData.lin=1;
+    sparks.obj=new THREE.Points(g,m);sparks.obj.frustumCulled=false;scene.add(sparks.obj)}
+  emitters=[];for(const c of comps){if(!/^(breaker|ct|transformer|arrester|isolator|gis)$/.test(c.kind))continue;
+    for(const p of c.parts){const b=p.b;emitters.push(V3((b[0]+b[3])/2,b[4],(b[2]+b[5])/2))}}
+  emitT=3.2;for(const e of emitters)emitSpark(e,28);
+}
+function emitSpark(at,n){const s=sparks;for(let k=0;k<n;k++){const i=s.next;s.next=(s.next+1)%s.N;
+  s.pos[i*3]=at.x+(Math.random()-.5)*.3;s.pos[i*3+1]=at.y+(Math.random()-.5)*.3;s.pos[i*3+2]=at.z+(Math.random()-.5)*.3;
+  const a=Math.random()*Math.PI*2,u=Math.random()*2.2+.6,up=Math.random()*3.2+.5;s.vel[i*3]=Math.cos(a)*u;s.vel[i*3+1]=up;s.vel[i*3+2]=Math.sin(a)*u;s.life[i]=.5+Math.random()*.9}}
+function stepSparks(dt){
+  if(!sparks)return;const s=sparks;
+  if(emitT>0){emitT-=dt;for(const e of emitters)if(Math.random()<dt*12)emitSpark(e,5+(Math.random()*8|0))}
+  for(let i=0;i<s.N;i++){if(s.life[i]<=0){s.pos[i*3+1]=-999;continue}
+    s.life[i]-=dt;s.vel[i*3+1]-=9.8*dt;s.pos[i*3]+=s.vel[i*3]*dt;s.pos[i*3+1]+=s.vel[i*3+1]*dt;s.pos[i*3+2]+=s.vel[i*3+2]*dt;
+    if(s.pos[i*3+1]<0){s.pos[i*3+1]=0;s.vel[i*3+1]*=-.3;s.vel[i*3]*=.5;s.vel[i*3+2]*=.5}
+    const h=Math.max(0,Math.min(1,s.life[i]/1.1));s.col[i*3]=2.4*h+.3;s.col[i*3+1]=(1+.9*h)*h;s.col[i*3+2]=.5*h*h}
+  s.obj.geometry.attributes.position.needsUpdate=true;s.obj.geometry.attributes.color.needsUpdate=true}
+function restartStation(){ // after an overload: back to normal running
+  S.auto=true;$('auto').checked=true;S.load=Math.round(dayCurve(simT)*100);$('load').value=S.load;$('loadv').textContent=S.load+'%';
+  for(const c of comps)if(c.sw)S.sw[c.id]=true;tripped=false;needRestart=false;
+  emitT=0;if(sparks)sparks.life.fill(0);
+  log(`Station restarted: demand back to ${S.load}% on the daily curve, all breakers closed`);update(true)}
 function update(force){
-  simulate();
+  overloadTrip();simulate();{const rb=$('restart');if(rb)rb.style.display=needRestart?'':'none'}
   const sig=JSON.stringify(S.sw);if(force||sig!==lastWired){lastWired=sig;if(wireObjs.length)paintWires();paintSLD()}
   paintKPI();paintTable();card();snap();
 }
@@ -729,7 +888,8 @@ function bind(){
   $('load').oninput=e=>{S.load=+e.target.value;S.auto=false;$('auto').checked=false;$('loadv').textContent=S.load+'%';update()};
   $('auto').onchange=e=>{S.auto=e.target.checked;snap()};
   $('pause').onclick=()=>{S.paused=!S.paused;$('pause').textContent=S.paused?'Resume flow':'Pause flow'};
-  $('resetall').onclick=()=>{for(const c of comps)if(c.sw)S.sw[c.id]=true;log('All breakers closed by operator');update(true)};
+  $('restart').onclick=restartStation;
+  $('resetall').onclick=()=>{if(S.load<=TRIP_AT)needRestart=false;for(const c of comps)if(c.sw)S.sw[c.id]=true;log('All breakers closed by operator');update(true)};
   document.querySelectorAll('#vbar [data-v]').forEach(b=>b.onclick=()=>view(b.dataset.v));
   $('tl').onclick=()=>{S.labels=!S.labels;$('tl').textContent='Labels: '+(S.labels?'on':'off');$('labels').style.display=S.labels?'':'none';snap()};
   $('q').oninput=paintTable;
@@ -757,7 +917,7 @@ function start(d){
   catch(err){$('loading').textContent='3D view unavailable here ('+err.message+'). The diagram and readings below still work.'}
 }
 Promise.resolve().then(()=>{if(!window.TWIN_DATA)throw new Error('twin-data.js missing');return window.TWIN_DATA}).then(d=>{
-  comps=d.components;wires=d.wires;strings=d.strings||[];gisRewire();
+  comps=d.components;wires=d.wires;strings=d.strings||[];addEndGantryStrings();lineGantryJumpers();snapToStrings();ctStuds();gisRewire();
   for(const k of ['T3','T4'])comps.push({id:k+'-CB',label:'33 kV breaker to '+k,kind:'breaker',lvl:'33',fn:'Breaker in GIS panel board 1 that feeds 33/11 kV transformer '+k+'.',sw:true,parts:[],host:'G33-1'});
   for(let i=1;i<=4;i++)comps.push({id:'Q'+i,label:'11 kV feeder Q'+i+' breaker',kind:'breaker',lvl:'11',fn:'Breaker in the 11 kV switchboard feeding 11 kV cable feeder Q'+i+', supplied by '+(i<3?'T3':'T4')+' through the 11 kV bus.',sw:true,parts:[],host:i<3?'T3':'T4'});
   for(const c of comps){byId[c.id]=c;if(c.sw)S.sw[c.id]=true}
