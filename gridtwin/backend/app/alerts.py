@@ -50,6 +50,9 @@ STATE_RULES = {
 VOLT_PARAMS = ("P001", "P002", "P003")
 
 
+LIMIT_PERSIST_S = 4  # value must stay outside the user limit this long before an alert is raised
+
+
 def _cmp(v, op, lim):
     return v >= lim if op == ">=" else v <= lim
 
@@ -59,6 +62,42 @@ class Engine:
         self.pending: dict[tuple, float] = {}  # (tag, rule, sev) -> first time condition true
         self.version = 0  # bumps when any alert changes (for live push)
         self.stale_tags: set[str] = set()
+        self.limits: dict[str, dict] = {}
+        self.reload_limits()
+
+    def reload_limits(self):
+        """User-set per-component limits: above max -> critical alarm, below min -> warning."""
+        self.limits = {r["tag_id"]: r for r in db.q("SELECT * FROM limits")}
+
+    def _user_limit(self, v, now, seen):
+        lim = self.limits.get(v["tag_id"])
+        if not lim or not isinstance(v["value"], (int, float)):
+            return
+        val, lo, hi = v["value"], lim["min"], lim["max"]
+        rule = f"UL-{v['parameter_id']}"
+        name = CATALOGUE[v["parameter_id"]]["name"]
+        unit = f" {v['unit']}" if v["unit"] else ""
+        hit = None
+        if hi is not None and val > hi:
+            hit = ("critical", f"ALARM: {name} {val:.2f}{unit} above max {hi:g}{unit}")
+        elif lo is not None and val < lo:
+            hit = ("warning", f"WARNING: {name} {val:.2f}{unit} below min {lo:g}{unit}")
+        if hit:
+            sev, text = hit
+            seen.add((v["tag_id"], rule))
+            first = self.pending.setdefault((v["tag_id"], rule, sev), now)
+            if now - first >= LIMIT_PERSIST_S:
+                self._raise(v, rule, sev, "threshold", text, {"value": val, "unit": v["unit"], "observed_at": v["observed_at"],
+                            "min": lo, "max": hi, "set_by": lim["set_by"], "persistence_s": LIMIT_PERSIST_S,
+                            "profile": "user limits"}, now)
+            return
+        for k in [k for k in self.pending if k[0] == v["tag_id"] and k[1] == rule]:
+            del self.pending[k]
+        # hysteresis: 1 % of the band (or of the limit) before the condition counts as cleared
+        band = abs((hi if hi is not None else 0) - (lo if lo is not None else 0)) or abs(hi or lo or 1)
+        h = band * 0.01
+        if (hi is not None and val > hi - h) or (lo is not None and val < lo + h):
+            seen.add((v["tag_id"], rule))
 
     # ---- condition evaluation -------------------------------------------
     def _numeric(self, v, now):
@@ -109,6 +148,7 @@ class Engine:
                     cat = "data_quality" if pid == "P087" else "protection" if pid in ("P008", "P009", "P010", "P011", "P012", "P013", "P015", "P016", "P020", "P024", "P025") else "equipment"
                     self._raise(v, rule, sev, cat, f"{p['name']}: {v['value']}", {"value": v["value"], "observed_at": v["observed_at"]}, now)
                 continue
+            self._user_limit(v, now, seen_conditions)
             res, extra = self._numeric(v, now)
             if res is None:
                 continue

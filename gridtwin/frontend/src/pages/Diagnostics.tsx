@@ -1,3 +1,4 @@
+import { LimitsOverview } from '../Limits'
 import { useEffect, useState } from 'react'
 import { api, can, fmtDateTime, fmtTime, fmtVal, type Role } from '../api'
 import { Empty, Quality } from '../ui'
@@ -59,6 +60,8 @@ export function Diagnostics({ role, tick, onAsset }: { role?: Role; tick: number
     <div className="page">
       <h1>Diagnostic workspace</h1>
       <p className="lede">Rule-based hypotheses (stage A: approved limits, trends, normalisation). Every result stays <b>suspected</b> until a qualified engineer records a review. No automatic field action.</p>
+      <LimitsOverview role={role} tick={Math.floor(tick / 3)} onAsset={onAsset} />
+      <h2>Diagnostic hypotheses</h2>
       {list === null ? <p className="muted">Loading…</p> : list.length === 0 ? <Empty>No active hypotheses. Start a scenario in Admin → Simulation to see one.</Empty> :
         list.map(d => <DiagnosticCard key={d.key} d={d} role={role} onAsset={onAsset} onChanged={() => setN(n + 1)} />)}
     </div>

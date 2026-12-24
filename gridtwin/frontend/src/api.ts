@@ -47,9 +47,9 @@ export const can = (role: Role | undefined, action: string): boolean => {
     acknowledge: ['operator', 'engineer', 'admin'], investigate: ['engineer'], close: ['engineer'],
     comment: ['operator', 'engineer', 'approver', 'admin'], review: ['engineer', 'approver'], work: ['engineer'],
     approve: ['approver'], copilot: ['operator', 'engineer', 'approver', 'admin'], sim: ['admin'],
-    audit: ['auditor', 'admin'], export: ['engineer', 'approver', 'admin', 'auditor'], admin: ['admin'],
+    audit: ['auditor', 'admin'], limits: ['engineer', 'approver', 'admin'], export: ['engineer', 'approver', 'admin', 'auditor'], admin: ['admin'],
   }
-  return !!role && (m[action] || []).includes(role)
+  return !!role && (role === 'admin' || (m[action] || []).includes(role))
 }
 
 export const fmtTime = (t?: number | null) => t ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '–'

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, fmtAge, fmtDateTime, fmtUtc, fmtVal, type Role } from './api'
 import { Chart, Empty, Quality, SevBadge, SimBadge, StatusBadge } from './ui'
 import { DiagnosticCard } from './pages/Diagnostics'
+import { LimitsEditor } from './Limits'
 
 const POS_LABEL: Record<string, string> = { open: 'Open', closed: 'Closed', intermediate: 'Intermediate', unknown: 'Unknown' }
 
@@ -86,8 +87,11 @@ export function AssetDrawer({ id, role, tick, onClose, onShow3D, onAsk }: {
         {tab === 'alarms' && (a.alerts.length === 0 ? <Empty>No alarms recorded for this asset.</Empty> :
           <ul className="list">{a.alerts.map((x: any) => (
             <li key={x.alert_id}><SevBadge s={x.severity} /> <b>{x.title}</b><div className="small muted">#{x.alert_id} · {x.state}{x.active ? ' · active' : ' · condition cleared'}{x.stale ? ' · data stale' : ''} · raised {fmtDateTime(x.raised_at)}</div></li>))}</ul>)}
-        {tab === 'diag' && (a.diagnostics.length === 0 ? <Empty>No diagnostic hypotheses are active for this asset.</Empty> :
-          a.diagnostics.map((d: any) => <DiagnosticCard key={d.key} d={d} role={role} compact />))}
+        {tab === 'diag' && <>
+          <LimitsEditor asset={a} role={role} onSaved={() => api(`/api/assets/${encodeURIComponent(id)}`).then(setA)} />
+          {a.diagnostics.length === 0 ? <Empty>No diagnostic hypotheses are active for this asset.</Empty> :
+            a.diagnostics.map((d: any) => <DiagnosticCard key={d.key} d={d} role={role} compact />)}
+        </>}
         {tab === 'docs' && (a.documents.length === 0 ? <Empty>No approved applicable document is connected for this equipment class.</Empty> :
           <ul className="list">{a.documents.map((d: any) => (
             <li key={d.doc_id + d.revision}><b>{d.doc_id} rev {d.revision}</b> — {d.title}

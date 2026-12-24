@@ -9,7 +9,7 @@ and the platform has **no field-control functions** (read-only decision support 
 ```powershell
 ./run.ps1
 ```
-Open http://localhost:8800 and pick a demo role. For development, `npm run dev` in `frontend/` (port 5173, proxies to the backend).
+Open http://localhost:8800 and sign in as **SIXDX** (administrator, full access). Add more users in Admin → Users. For development, `npm run dev` in `frontend/` (port 5173, proxies to the backend).
 
 ### Claude copilot credentials
 The copilot calls **Claude Opus 5.5** (`claude-opus-5-5`) through the Anthropic SDK, with server-side refusal fallback on.
@@ -28,7 +28,7 @@ in the shell that starts the backend. Without credentials, everything else works
 | M07 Copilot | Claude with read-only tools (telemetry, history, alarms, diagnostics, document search); answers separate live data / documents / assessment; refuses switching or protection changes; logged |
 | Documents | Versioned, section-chunked store; only released + current revisions, role- and class-filtered (lexical BM25 now; pgvector/Qdrant in the pilot). Demo documents are labelled DEMO, not OEM |
 | M11 (basic) | Draft work requests from diagnostics → submit → approve/reject → close |
-| Roles | viewer, operator, engineer, approver, admin, auditor (demo sign-in; SSO/MFA in pilot); audit log |
+| Users & roles | One built-in SIXDX administrator; admins add users with roles viewer, operator, engineer, approver, admin, auditor (no passwords yet; SSO/MFA in pilot); audit log |
 | Scenarios | Admin → Simulation: F1 trip, T1 cooling failure, L1 SF6 leak, T1 sensor offline, gateway offline, DC charger fault, isolator hotspot |
 
 ## Not in this phase

@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS work(
   reviewer TEXT, decided_at REAL, decision_comment TEXT, alert_id INTEGER, diagnostic_id TEXT);
 CREATE TABLE IF NOT EXISTS reviews(
   diagnostic_key TEXT PRIMARY KEY, status TEXT, reviewer TEXT, at REAL, comment TEXT, failure_label TEXT);
+CREATE TABLE IF NOT EXISTS users(
+  user_id TEXT PRIMARY KEY, name TEXT, role TEXT, created_at REAL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS limits(
+  tag_id TEXT PRIMARY KEY, asset_id TEXT, parameter_id TEXT, component TEXT,
+  min REAL, max REAL, set_by TEXT, set_at REAL, comment TEXT);
 CREATE TABLE IF NOT EXISTS copilot_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, actor TEXT, asset_id TEXT, question TEXT, answer TEXT,
   model TEXT, sources TEXT, tools TEXT, usage TEXT);

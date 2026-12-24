@@ -13,6 +13,8 @@ import { SimBadge, STATUS_COLOR } from './ui'
 const PAGES: [string, string][] = [['overview', 'Overview'], ['yard', '3D switchyard'], ['alarms', 'Alarms'], ['trends', 'Trends'],
   ['diagnostics', 'Diagnostics'], ['copilot', 'Copilot'], ['work', 'Work'], ['documents', 'Documents'], ['catalogue', 'Catalogue'], ['admin', 'Admin']]
 
+const ROLE_LABEL: Record<string, string> = { admin: 'Administrator', engineer: 'Maintenance engineer', approver: 'Approver', operator: 'Operator', viewer: 'Viewer', auditor: 'Auditor' }
+
 function Login({ onDone }: { onDone: (u: User) => void }) {
   const [users, setUsers] = useState<User[]>([])
   useEffect(() => { fetch('/api/users').then(r => r.json()).then(setUsers) }, [])
@@ -21,8 +23,8 @@ function Login({ onDone }: { onDone: (u: User) => void }) {
     <div className="login">
       <h1>SIXDX GridTwin AI</h1>
       <p className="lede">Switchyard digital twin · asset intelligence platform</p>
-      <p className="small muted">Demo sign-in: choose a role. The pilot uses named identities with SSO and MFA.</p>
-      <div className="users">{users.map(u => <button key={u.user_id} onClick={() => pick(u.user_id)}><b>{u.name}</b><span>{u.role}</span></button>)}</div>
+      <p className="small muted">Choose your account to sign in. Administrators add more users in Admin → Users.</p>
+      <div className="users">{users.map(u => <button key={u.user_id} onClick={() => pick(u.user_id)}><b>{u.name}</b><span>{ROLE_LABEL[u.role] || u.role}</span></button>)}</div>
     </div>
   )
 }
@@ -89,8 +91,8 @@ export default function App() {
         {live && live.active_scenarios.length > 0 && <span className="scen">Scenario: {live.active_scenarios.join(', ')}</span>}
         <span className="spacer" />
         {crit > 0 && <button className="critbtn" onClick={() => setPage('alarms')}>{crit} critical</button>}
-        <span className="small">{me.name}</span>
-        <button onClick={() => { setToken(''); sessionStorage.removeItem('gt-user'); setMe(null) }}>Switch user</button>
+        <span className="small">{me.name} <span className="muted">({ROLE_LABEL[me.role] || me.role})</span></span>
+        <button onClick={() => { setToken(''); sessionStorage.removeItem('gt-user'); setMe(null) }}>Sign out</button>
       </header>
       <nav className="nav" aria-label="Sections">
         {PAGES.filter(([k]) => k !== 'copilot' || can(me.role, 'copilot') || true).map(([k, l]) => <button key={k} className={page === k ? 'on' : ''} aria-current={page === k} onClick={() => setPage(k)}>{l}</button>)}

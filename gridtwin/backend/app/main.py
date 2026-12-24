@@ -30,15 +30,23 @@ ROOT = Path(__file__).resolve().parents[2]
 app = FastAPI(title="SIXDX GridTwin AI", version="0.1.0-demo")
 
 # ---------------------------------------------------------------- auth (demo)
-USERS = {
-    "viewer": {"name": "Vera (viewer)", "role": "viewer"},
-    "operator": {"name": "Omar (operator)", "role": "operator"},
-    "engineer": {"name": "Elena (maintenance engineer)", "role": "engineer"},
-    "approver": {"name": "Arjun (safety/engineering approver)", "role": "approver"},
-    "admin": {"name": "Ada (administrator)", "role": "admin"},
-    "auditor": {"name": "Audrey (auditor)", "role": "auditor"},
-}
+ROLES = {"admin": "Administrator (full access)", "engineer": "Maintenance engineer", "approver": "Safety/engineering approver",
+         "operator": "Operator", "viewer": "Viewer (read only)", "auditor": "Auditor"}
 TOKENS: dict[str, dict] = {}
+
+# One built-in account. Administrators add further users in Admin -> Users.
+if not db.q("SELECT 1 FROM users LIMIT 1"):
+    db.x("INSERT INTO users(user_id,name,role,created_at,created_by) VALUES('sixdx','SIXDX','admin',?, 'system')", (time.time(),))
+
+
+def get_user(uid):
+    r = db.q("SELECT user_id, name, role FROM users WHERE user_id=?", (uid,))
+    return r[0] if r else None
+
+
+def allowed(u, roles) -> bool:
+    """Administrators have full access; other roles only what the action lists."""
+    return u["role"] == "admin" or u["role"] in roles
 
 
 def user(authorization: str = Header(default="")):
@@ -51,7 +59,7 @@ def user(authorization: str = Header(default="")):
 
 def need(*roles):
     def dep(u=Depends(user)):
-        if u["role"] not in roles:
+        if not allowed(u, roles):
             raise HTTPException(403, f"Role '{u['role']}' is not permitted to do this")
         return u
     return dep
@@ -63,16 +71,59 @@ class Login(BaseModel):
 
 @app.get("/api/users")
 def users():
-    return [{"user_id": k, **v} for k, v in USERS.items()]
+    return db.q("SELECT user_id, name, role, created_at, created_by FROM users ORDER BY created_at")
+
+
+@app.get("/api/roles")
+def roles():
+    return ROLES
+
+
+class UserIn(BaseModel):
+    name: str
+    role: str
+
+
+@app.post("/api/users")
+def user_add(body: UserIn, u=Depends(need("admin"))):
+    name = body.name.strip()
+    if not name or len(name) > 60:
+        raise HTTPException(400, "Enter a name (up to 60 characters)")
+    if body.role not in ROLES:
+        raise HTTPException(400, "Unknown role")
+    uid = "".join(c for c in name.lower() if c.isalnum()) or "user"
+    base, i = uid, 2
+    while get_user(uid):
+        uid, i = f"{base}{i}", i + 1
+    db.x("INSERT INTO users(user_id,name,role,created_at,created_by) VALUES(?,?,?,?,?)", (uid, name, body.role, time.time(), u["user_id"]))
+    db.audit(u["user_id"], u["role"], "user.add", uid, {"name": name, "role": body.role})
+    return get_user(uid)
+
+
+@app.delete("/api/users/{uid}")
+def user_remove(uid: str, u=Depends(need("admin"))):
+    t = get_user(uid)
+    if not t:
+        raise HTTPException(404, "Unknown user")
+    if uid == u["user_id"]:
+        raise HTTPException(400, "You cannot remove the account you are signed in with")
+    if t["role"] == "admin" and len(db.q("SELECT 1 FROM users WHERE role='admin'")) <= 1:
+        raise HTTPException(400, "At least one administrator must remain")
+    db.x("DELETE FROM users WHERE user_id=?", (uid,))
+    for k in [k for k, v in TOKENS.items() if v["user_id"] == uid]:
+        del TOKENS[k]
+    db.audit(u["user_id"], u["role"], "user.remove", uid, t)
+    return {"ok": True}
 
 
 @app.post("/api/login")
 def login(body: Login):
-    if body.user_id not in USERS:
-        raise HTTPException(404, "Unknown demo user")
+    t = get_user(body.user_id)
+    if not t:
+        raise HTTPException(404, "Unknown user")
     tok = secrets.token_urlsafe(24)
-    TOKENS[tok] = {"user_id": body.user_id, **USERS[body.user_id]}
-    db.audit(body.user_id, USERS[body.user_id]["role"], "login")
+    TOKENS[tok] = dict(t)
+    db.audit(t["user_id"], t["role"], "login")
     return {"token": tok, **TOKENS[tok]}
 
 
@@ -188,7 +239,8 @@ def asset(asset_id: str, u=Depends(user)):
             tid = f"{asset_id}.{pid}" + (f".{c}" if c else "")
             params.append({"parameter_id": pid, "name": p["name"] + (f" — {c}" if c else ""), "priority": p["priority"],
                            "unit": p["unit"], "configured": p["configured"], "cadence": p["cadence"], "source_type": p["source_type"],
-                           "component": c, "latest": vals.get(tid)})
+                           "component": c, "latest": vals.get(tid), "data_type": p["data_type"],
+                           "limit": ENGINE.limits.get(tid)})
     cls = a["class"]
     al = db.q("SELECT * FROM alerts WHERE asset_id=? ORDER BY raised_at DESC LIMIT 50", (asset_id,))
     work = db.q("SELECT * FROM work WHERE asset_id=? ORDER BY created_at DESC", (asset_id,))
@@ -291,7 +343,7 @@ def transition_ep(aid: int, body: Transition, u=Depends(user)):
 def transition(aid, body, u):
     if body.action not in ACTION_ROLES:
         raise HTTPException(400, "Unknown action")
-    if u["role"] not in ACTION_ROLES[body.action]:
+    if not allowed(u, ACTION_ROLES[body.action]):
         raise HTTPException(403, f"Role '{u['role']}' cannot {body.action} alerts")
     try:
         if body.action == "comment":
@@ -326,6 +378,61 @@ def review(key: str, body: Review, u=Depends(need("engineer", "approver"))):
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.audit(u["user_id"], u["role"], "diagnostic.review", key, body.model_dump())
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- user-set component limits
+class LimitIn(BaseModel):
+    asset_id: str
+    parameter_id: str
+    component: str = ""
+    min: float | None = None
+    max: float | None = None
+    comment: str = ""
+
+
+LIMIT_ROLES = ("engineer", "approver", "admin")
+
+
+@app.get("/api/limits")
+def limits_list(u=Depends(user)):
+    out = []
+    for r in db.q("SELECT * FROM limits ORDER BY asset_id, parameter_id"):
+        v = STORE.get(r["asset_id"], r["parameter_id"], r["component"] or "")
+        state = "unknown"
+        if v and v["quality"] not in ("STALE", "INVALID") and isinstance(v["value"], (int, float)):
+            state = "alarm" if r["max"] is not None and v["value"] > r["max"] else \
+                    "warning" if r["min"] is not None and v["value"] < r["min"] else "ok"
+        out.append(r | {"asset_name": ASSETS[r["asset_id"]]["name"] if r["asset_id"] in ASSETS else r["asset_id"],
+                        "name": CATALOGUE[r["parameter_id"]]["name"], "unit": CATALOGUE[r["parameter_id"]]["unit"],
+                        "latest": STORE.get(r["asset_id"], r["parameter_id"], r["component"] or ""), "state": state})
+    return out
+
+
+@app.put("/api/limits")
+def limits_set(body: LimitIn, u=Depends(need(*LIMIT_ROLES))):
+    a = ASSETS.get(body.asset_id)
+    if not a or body.parameter_id not in a["parameters"]:
+        raise HTTPException(404, "Unknown asset or parameter")
+    if CATALOGUE[body.parameter_id]["data_type"] == "state":
+        raise HTTPException(400, "Limits apply to measured values only")
+    if body.min is None and body.max is None:
+        raise HTTPException(400, "Enter a min, a max or both")
+    if body.min is not None and body.max is not None and body.min >= body.max:
+        raise HTTPException(400, "Min must be lower than max")
+    tid = f"{body.asset_id}.{body.parameter_id}" + (f".{body.component}" if body.component else "")
+    db.x("INSERT OR REPLACE INTO limits(tag_id,asset_id,parameter_id,component,min,max,set_by,set_at,comment) VALUES(?,?,?,?,?,?,?,?,?)",
+         (tid, body.asset_id, body.parameter_id, body.component, body.min, body.max, u["user_id"], time.time(), body.comment))
+    ENGINE.reload_limits()
+    db.audit(u["user_id"], u["role"], "limit.set", tid, body.model_dump())
+    return {"tag_id": tid}
+
+
+@app.delete("/api/limits/{tag_id}")
+def limits_delete(tag_id: str, u=Depends(need(*LIMIT_ROLES))):
+    db.x("DELETE FROM limits WHERE tag_id=?", (tag_id,))
+    ENGINE.reload_limits()
+    db.audit(u["user_id"], u["role"], "limit.remove", tag_id)
     return {"ok": True}
 
 
@@ -412,7 +519,7 @@ def work_decision(wid: int, body: Decision, u=Depends(user)):
     if body.action not in WORK_FLOW:
         raise HTTPException(400, "Unknown action")
     frm, to, roles = WORK_FLOW[body.action]
-    if u["role"] not in roles:
+    if not allowed(u, roles):
         raise HTTPException(403, f"Role '{u['role']}' cannot {body.action} work requests")
     w = db.q("SELECT * FROM work WHERE work_id=?", (wid,))
     if not w:

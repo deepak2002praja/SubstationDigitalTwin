@@ -108,7 +108,7 @@ export function Admin({ role, active }: { role?: Role; active: string[] }) {
       <section className="card">
         <h2>Simulation (scenario replay)</h2>
         <p className="small muted">Changes only the simulated signal generator. There are no field-control functions anywhere in this platform.</p>
-        {!can(role, 'sim') ? <p className="small">Only administrators can start scenarios. Switch user (top right) to “Ada (administrator)”.</p> : null}
+        {!can(role, 'sim') ? <p className="small">Only administrators can start scenarios.</p> : null}
         {msg && <p className="err">{msg}</p>}
         <table className="tbl">
           <tbody>{Object.entries(meta.scenarios).map(([k, s]: [string, any]) => {
@@ -119,6 +119,7 @@ export function Admin({ role, active }: { role?: Role; active: string[] }) {
         </table>
         {can(role, 'sim') && active.length > 0 && <button onClick={() => sc('all', 'stop')}>Stop all scenarios</button>}
       </section>
+      {can(role, 'admin') && <UsersAdmin />}
       <section className="card">
         <h2>Configuration</h2>
         <table className="tbl small"><tbody>
@@ -140,5 +141,41 @@ export function Admin({ role, active }: { role?: Role; active: string[] }) {
           <tbody>{audit.map(a => <tr key={a.id}><td>{fmtDateTime(a.at)}</td><td>{a.actor}</td><td>{a.role}</td><td>{a.action}</td><td>{a.target}</td><td className="muted">{a.detail}</td></tr>)}</tbody></table>
       </section>}
     </div>
+  )
+}
+
+function UsersAdmin() {
+  const [list, setList] = useState<any[]>([])
+  const [roles, setRoles] = useState<Record<string, string>>({})
+  const [name, setName] = useState('')
+  const [r, setR] = useState('engineer')
+  const [msg, setMsg] = useState('')
+  const [n, setN] = useState(0)
+  const me = JSON.parse(sessionStorage.getItem('gt-user') || '{}').user_id
+  useEffect(() => { api('/api/users').then(setList); api('/api/roles').then(setRoles) }, [n])
+  const add = async () => {
+    setMsg('')
+    try { const u = await api('/api/users', { body: { name, role: r } }); setName(''); setN(n + 1); setMsg(`Added ${u.name}`) } catch (e: any) { setMsg(e.message) }
+  }
+  const del = async (u: any) => {
+    if (!confirm(`Remove user ${u.name}? They will be signed out.`)) return
+    setMsg('')
+    try { await api(`/api/users/${encodeURIComponent(u.user_id)}`, { method: 'DELETE' }); setN(n + 1); setMsg(`Removed ${u.name}`) } catch (e: any) { setMsg(e.message) }
+  }
+  return (
+    <section className="card">
+      <h2>Users</h2>
+      <p className="small muted">Everyone listed here appears on the sign-in screen. Administrators have full access; other roles get only their own actions. Changes are recorded in the audit log.</p>
+      <table className="tbl"><thead><tr><th>Name</th><th>Role</th><th>Added</th><th></th></tr></thead>
+        <tbody>{list.map(u => <tr key={u.user_id}><td><b>{u.name}</b>{u.user_id === me && <span className="chip">you</span>}</td><td>{roles[u.role] || u.role}</td>
+          <td className="small muted">{fmtDateTime(u.created_at)}{u.created_by && u.created_by !== 'system' ? ` by ${u.created_by}` : ''}</td>
+          <td>{u.user_id !== me && <button onClick={() => del(u)}>Remove</button>}</td></tr>)}</tbody></table>
+      <div className="row wrap" style={{ marginTop: 10 }}>
+        <input placeholder="Name" value={name} maxLength={60} onChange={e => setName(e.target.value)} aria-label="New user name" />
+        <select value={r} onChange={e => setR(e.target.value)} aria-label="New user role">{Object.entries(roles).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <button className="pri" disabled={!name.trim()} onClick={add}>Add user</button>
+        {msg && <span className={msg.startsWith('Added') || msg.startsWith('Removed') ? 'note small' : 'err small'}>{msg}</span>}
+      </div>
+    </section>
   )
 }
