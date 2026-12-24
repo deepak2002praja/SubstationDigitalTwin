@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, can, fmtTime, getToken, setToken, type AssetRow, type Tick, type User } from './api'
 import { AssetDrawer } from './AssetDrawer'
+import { Landing } from './Landing'
 import { Alarms } from './pages/Alarms'
 import { Copilot } from './pages/Copilot'
 import { Diagnostics } from './pages/Diagnostics'
@@ -14,20 +15,6 @@ const PAGES: [string, string][] = [['overview', 'Overview'], ['yard', '3D switch
   ['diagnostics', 'Diagnostics'], ['copilot', 'Copilot'], ['work', 'Work'], ['documents', 'Documents'], ['catalogue', 'Catalogue'], ['admin', 'Admin']]
 
 const ROLE_LABEL: Record<string, string> = { admin: 'Administrator', engineer: 'Maintenance engineer', approver: 'Approver', operator: 'Operator', viewer: 'Viewer', auditor: 'Auditor' }
-
-function Login({ onDone }: { onDone: (u: User) => void }) {
-  const [users, setUsers] = useState<User[]>([])
-  useEffect(() => { fetch('/api/users').then(r => r.json()).then(setUsers) }, [])
-  const pick = async (id: string) => { const r = await api('/api/login', { body: { user_id: id } }); setToken(r.token); onDone(r) }
-  return (
-    <div className="login">
-      <h1>SIXDX GridTwin AI</h1>
-      <p className="lede">Switchyard digital twin · asset intelligence platform</p>
-      <p className="small muted">Choose your account to sign in. Administrators add more users in Admin → Users.</p>
-      <div className="users">{users.map(u => <button key={u.user_id} onClick={() => pick(u.user_id)}><b>{u.name}</b><span>{ROLE_LABEL[u.role] || u.role}</span></button>)}</div>
-    </div>
-  )
-}
 
 export default function App() {
   const [me, setMe] = useState<User | null>(() => { const s = sessionStorage.getItem('gt-user'); return s && getToken() ? JSON.parse(s) : null })
@@ -77,7 +64,7 @@ export default function App() {
     return () => window.removeEventListener('message', h)
   }, [live])
 
-  if (!me) return <Login onDone={u => setMe(u)} />
+  if (!me) return <Landing onDone={u => setMe(u)} />
   const openAsset = (id: string) => setSel(id)
   const show3D = (id: string) => { setPage('yard'); postTwin(frame, { type: 'gt-select', id }) }
   const ask = (id: string) => { setCtx(id); setPage('copilot') }
