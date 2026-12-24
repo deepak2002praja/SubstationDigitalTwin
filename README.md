@@ -45,3 +45,6 @@ showing live plant values would need a backend (e.g. SCADA / OPC UA / Modbus →
 - Transformer 3D model: ["High voltage power transformer"](https://sketchfab.com/3d-models/high-voltage-power-transformer-727bc7bb6777467dbea2ab6e0590bf4a) by [Showdoze](https://sketchfab.com/Showdoze), licensed [CC BY-NC 4.0](http://creativecommons.org/licenses/by-nc/4.0/) — **non-commercial use only**. Textures resized.
 - Gantry 3D model: "Substation Gantry" by [vinish.dev](https://vinish.dev/free-3d-models/), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Modified: insulator strings on both faces.
 - [three.js](https://threejs.org/) r128 — MIT licence.
+
+## SIXDX GridTwin AI platform (`gridtwin/`)
+A server version built to the SIXDX GridTwin AI developer specification: FastAPI backend (90-parameter catalogue, simulated telemetry with quality and stale handling, alarm lifecycle, rule-based diagnostics, document library, Claude copilot, roles, work requests, audit log) and a React + TypeScript dashboard with this 3D twin embedded. All data is SIMULATED; no field-control functions. See [gridtwin/README.md](gridtwin/README.md) and start it with `gridtwin/run.ps1`.

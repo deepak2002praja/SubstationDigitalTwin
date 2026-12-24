@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Substation Digital Twin</title>
+<meta name="claude:search" content="Interactive web digital twin of a 220/132/33/11 kV substation. A 3D model of the yard shows animated current flowing along every conductor, with clickable equipment that reports live voltage, current and power. A single-line diagram, breaker controls, fault simulation, power balance and an equipment list work like a small SCADA screen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1114);--ink:light-dark(#15191c,#e9edf0);--mute:light-dark(#5d666d,#9aa4ab);--line:light-dark(#e2e6e9,#252b30);--card:light-dark(#f4f6f7,#161b1f);
+--v220:#3d7bfd;--v132:#f07b2a;--v33:#9b6bff;--v11:#d9a514;--vlv:#8b98a5;--vdc:#23b5a8;--off:light-dark(#b9c0c5,#4a535a);--bad:#e5484d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Archivo,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4vw,46px);font-weight:800}
+h2{font-size:clamp(22px,2.6vw,30px);font-weight:800;margin-bottom:6px}
+.wrap{max-width:1400px;margin:0 auto;padding:0 18px}
+header{padding:18px 0 12px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between}
+#headline{color:var(--mute);margin:6px 0 0;font-size:16px}
+#headline b{color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border-block:1px solid var(--line)}
+.kpi{background:var(--bg);padding:10px 14px}
+.kpi span{display:block;font-size:13px;color:var(--mute)}
+.kpi b{font:800 clamp(22px,2.4vw,30px)/1.1 Archivo,sans-serif;font-variant-numeric:tabular-nums}
+.kpi i{font-style:normal;font-size:13px;color:var(--mute);margin-left:4px}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:0;border-bottom:1px solid var(--line)}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+#view{position:relative;height:min(68vh,720px);min-height:420px;background:#13181c;overflow:hidden}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;transform:translate(-50%,-100%);font:600 12.5px/1.2 Inter,sans-serif;color:#fff;background:rgba(10,14,17,.78);border-left:3px solid var(--c,#fff);padding:3px 7px;white-space:nowrap;pointer-events:auto;cursor:pointer;border-radius:2px}
+.lab small{display:block;font-weight:500;color:#c9d2d8;font-variant-numeric:tabular-nums}
+.lab.off{opacity:.55}
+#vbar{position:absolute;left:10px;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+#vbar button{pointer-events:auto}
+#legend{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 12px;color:#dfe5e9;font-size:13px;background:rgba(10,14,17,.7);padding:6px 10px;border-radius:3px}
+#legend i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:#cfd6db;font-size:15px}
+button,select,input{font:inherit}
+button{min-height:40px;padding:6px 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
+#vbar button{background:rgba(14,18,21,.82);color:#e8edf0;border-color:#3a434a;min-height:36px;font-size:14px}
+#vbar button.on{background:#e8edf0;color:#111}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--v220);outline-offset:2px}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.warn{border-color:var(--bad);color:var(--bad)}
+button.restart{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:600;animation:rpulse 1.2s ease-in-out infinite}
+@keyframes rpulse{50%{box-shadow:0 0 0 6px rgba(240,80,70,.25)}}
+aside{padding:14px 16px;display:flex;flex-direction:column;gap:14px;border-left:1px solid var(--line)}
+@media(max-width:980px){aside{border-left:0}}
+#card h3{margin:0;font:800 22px/1.15 Archivo,sans-serif}
+#card .meta{font-size:13px;color:var(--mute);margin:2px 0 8px}
+#card p{margin:0 0 10px;font-size:15px}
+.readings{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:10px}
+.readings div{background:var(--bg);padding:7px 10px}
+.readings span{display:block;font-size:12.5px;color:var(--mute)}
+.readings b{font:800 20px/1.15 Archivo,sans-serif;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:20px;background:var(--card)}
+.pill.ok{color:#fff;background:#2f8a4f}.pill.open{color:#fff;background:var(--bad)}.pill.dead{background:var(--off);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl label{font-size:14px;color:var(--mute);display:block;margin-bottom:2px}
+input[type=range]{width:100%;accent-color:var(--v132);height:32px}
+#log{list-style:none;margin:0;padding:0;font-size:13.5px;max-height:190px;overflow:auto;border-top:1px solid var(--line)}
+#log li{padding:5px 0;border-bottom:1px solid var(--line)}
+#log time{color:var(--mute);font-variant-numeric:tabular-nums;margin-right:6px}
+#log li.t{color:var(--bad)}
+section{padding:26px 0;border-bottom:1px solid var(--line)}
+.lede{color:var(--mute);margin:0 0 12px;max-width:75ch}
+.scroll{overflow-x:auto}
+#sld{display:block;width:100%;min-width:900px;height:auto}
+#sld text{font:12px Inter,sans-serif;fill:var(--ink)}
+#sld .t2{font-size:11px;fill:var(--mute)}
+#sld .cb{cursor:pointer}
+#sld .cb rect{stroke-width:2}
+#sld .sel rect,#sld .sel circle{stroke:var(--ink)!important;stroke-width:3}
+#sld .hit{cursor:pointer}
+.bal{display:flex;height:46px;border-radius:3px;overflow:hidden;margin:10px 0}
+.bal div{display:grid;place-items:center;color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden}
+.balk{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 18px;font-size:14px}
+.balk i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.balk b{font-variant-numeric:tabular-nums}
+#trend{width:100%;height:120px;display:block}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--card)}
+tr.cur{background:var(--card)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+#q{width:min(100%,320px);min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font-size:16px}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600}
+.rat{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:10px}
+.rat label{font-size:13px;color:var(--mute)}
+.rat input{width:100%;min-height:40px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font-size:16px}
+.note{font-size:13px;color:var(--mute)}
+footer{padding:20px 0 40px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){#sld path{transition:none}}
+/* GridTwin platform embed mode (?embed=1): 3D view only, status from the platform */
+body.embed{overflow:hidden}body.embed header,body.embed .kpis,body.embed aside,body.embed section,body.embed details,body.embed #legend{display:none!important}
+body.embed .wrap{max-width:none;padding:0}body.embed .main{display:block}body.embed #view{height:100vh;min-height:0}
+body.embed .lab small{display:none}body.embed .lab{box-shadow:0 0 0 2px var(--st,transparent)}body.embed .lab[data-hide]{display:none!important}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Substation Digital Twin</h1>
+    <p id="headline">Loading the yard model…</p>
+  </div>
+  <p class="note" style="margin:0">220 kV in · 132 kV double bus · 33 kV GIS · 11 kV distribution · simulated clock <b id="clock">--:--</b></p>
+</header>
+</div>
+<div class="kpis wrap" style="padding:0">
+  <div class="kpi"><span>Power in (220 kV line)</span><b id="k-in">–</b><i>MW</i></div>
+  <div class="kpi"><span>Power delivered (feeders)</span><b id="k-out">–</b><i>MW</i></div>
+  <div class="kpi"><span>Losses</span><b id="k-loss">–</b><i id="k-lossp">MW</i></div>
+  <div class="kpi"><span>T1 loading</span><b id="k-t1">–</b><i>%</i></div>
+  <div class="kpi"><span>T2 loading</span><b id="k-t2">–</b><i>%</i></div>
+  <div class="kpi"><span>132 kV bus voltage</span><b id="k-v">–</b><i>kV</i></div>
+  <div class="kpi"><span>Frequency</span><b id="k-f">–</b><i>Hz</i></div>
+</div>
+<div class="wrap" style="padding:0">
+<div class="main">
+  <div id="view">
+    <div id="loading">Loading 3D yard…</div>
+    <div id="labels"></div>
+    <div id="vbar">
+      <button data-v="overview" class="on">Overview</button>
+      <button data-v="incoming">220 kV line bays</button>
+      <button data-v="t1">Transformer T1</button>
+      <button data-v="bus">132 kV bus yard</button>
+      <button data-v="t2">T2 &amp; control building</button>
+      <button id="tl">Labels: on</button>
+    </div>
+    <div id="legend"><span><i style="background:var(--v220)"></i>220 kV</span><span><i style="background:var(--v132)"></i>132 kV</span><span><i style="background:var(--v33)"></i>33 kV cable</span><span><i style="background:var(--v11)"></i>11 kV</span><span><i style="background:var(--vlv)"></i>415 V</span><span><i style="background:var(--vdc)"></i>DC</span><span><i style="background:#4a535a"></i>De-energised</span></div>
+  </div>
+  <aside>
+    <div id="card"><h3>Select any equipment</h3><p class="meta">Click it in the 3D yard, on a label, in the diagram or in the list.</p></div>
+    <div class="ctl">
+      <label for="load">System demand <b id="loadv">80%</b></label>
+      <input id="load" type="range" min="10" max="120" value="80">
+      <div class="row"><label style="margin:0"><input id="auto" type="checkbox" checked> Follow daily load curve</label></div>
+    </div>
+    <div class="row">
+      <button id="restart" class="restart" style="display:none">Restart station</button>
+      <button id="resetall">Close all breakers</button>
+      <button id="pause">Pause flow</button>
+    </div>
+    <div><b style="font-size:15px">Event log</b><ul id="log"></ul></div>
+  </aside>
+</div>
+</div>
+<div class="wrap">
+<section>
+  <h2>Single-line diagram</h2>
+  <p class="lede">Moving dashes show current direction and speed. Click a breaker square to open or close it; click any other symbol to inspect it.</p>
+  <div class="scroll"><svg id="sld" viewBox="0 0 1200 600" role="img" aria-label="Single-line diagram of the substation"></svg></div>
+</section>
+<section>
+  <h2 id="balh">Power balance</h2>
+  <p class="lede" id="baltxt">Where the incoming power goes, right now.</p>
+  <div class="bal" id="bal"></div>
+  <div class="balk" id="balk"></div>
+  <p class="note" style="margin:14px 0 4px">Power in, last 3 minutes</p>
+  <svg id="trend"></svg>
+</section>
+<section>
+  <h2>All equipment</h2>
+  <p class="lede">Every component placed in the 3D model, with its live state.</p>
+  <input id="q" type="search" placeholder="Search equipment" aria-label="Search equipment">
+  <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Equipment</th><th>Type</th><th>Voltage</th><th>Status</th><th class="n">Current (A)</th><th class="n">Power (MW)</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <details>
+    <summary>Ratings and demand used by the simulation</summary>
+    <div class="rat">
+      <div><label for="r-t1">T1 rating (MVA)</label><input id="r-t1" type="number" value="160" min="10"></div>
+      <div><label for="r-t2">T2 rating (MVA)</label><input id="r-t2" type="number" value="50" min="5"></div>
+      <div><label for="r-f1">F1 peak demand (MW)</label><input id="r-f1" type="number" value="24" min="0"></div>
+      <div><label for="r-f2">F2 peak demand (MW)</label><input id="r-f2" type="number" value="20" min="0"></div>
+      <div><label for="r-f3">F3 peak demand (MW)</label><input id="r-f3" type="number" value="18" min="0"></div>
+      <div><label for="r-t3">T3 and T4 rating, each (MVA)</label><input id="r-t3" type="number" value="20" min="2"></div>
+      <div><label for="r-q">11 kV feeders peak, total (MW)</label><input id="r-q" type="number" value="25" min="0"></div>
+    </div>
+  </details>
+</section>
+<footer class="note">Layout, equipment names and conductor routes come from the USD model (159.usd). Ratings, loads and equipment functions are assumed for the simulation; change the ratings above to match your drawing.<br>Transformer 3D model: "High voltage power transformer" by <a href="https://sketchfab.com/Showdoze">Showdoze</a> on <a href="https://sketchfab.com/3d-models/high-voltage-power-transformer-727bc7bb6777467dbea2ab6e0590bf4a">Sketchfab</a>, licensed <a href="http://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a> (non-commercial use only); textures resized.<br>Other equipment geometry is taken from the USD model and simplified for the web.<br>Gantry 3D model: "Substation Gantry" by vinish.dev (<a href="https://vinish.dev/free-3d-models/">vinish.dev/free-3d-models</a>), licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="transformer-model.js"></script>
+<script src="gantry-model.js?v=2"></script>
+<script src="gis220-model.js"></script>
+<script src="equipment-models.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LV={220:'#3d7bfd',132:'#f07b2a',33:'#9b6bff',11:'#d9a514',LV:'#8b98a5',DC:'#23b5a8'};
+const LVN={220:'220 kV',132:'132 kV',33:'33 kV',11:'11 kV',LV:'415 V AC',DC:'220 V DC'};
+const KIND={tower:'Transmission tower',isolator:'Isolator',gantry:'Gantry',arrester:'Surge arrester',breaker:'Circuit breaker',ct:'Instrument transformer',gis:'Gas-insulated switchgear',transformer:'Power transformer',bus:'Busbar',post:'Post insulators',building:'Building',panel:'Panel',auxtr:'Auxiliary transformer',battery:'Battery bank'};
+const SQ3=Math.sqrt(3), PF=0.95;
+
+let comps=[], byId={}, wires=[], strings=[];
+let S={sw:{},load:80,auto:true,sel:null,paused:false,labels:true};
+const saved=window.claude?.hot?.data;
+let simT=8*3600, last=performance.now(), E={}, R={}, hist=[], battSoc=100, logN=0;
+
+/* ---------------- simulation ---------------- */
+const rat=()=>({t1:+$('r-t1').value||160,t2:+$('r-t2').value||50,t3:+$('r-t3').value||20,f1:+$('r-f1').value||0,f2:+$('r-f2').value||0,f3:+$('r-f3').value||0,q:+$('r-q').value||0});
+const tloss=(s,sr)=>sr*(0.0006+0.0045*(s/sr)**2);
+const dayCurve=t=>{const h=t/3600%24;return (83/85.0003)*(0.52+0.22*Math.exp(-((h-10)**2)/8)+0.33*Math.exp(-((h-19.5)**2)/5)-0.12*Math.exp(-((h-3.5)**2)/6))}; // evening peak 83 %, below the 85 % overload trip
+let jitter=1;
+function simulate(){
+  const s=S.sw, r=rat(), lf=S.load/100*jitter;
+  const on={}; const P={};
+  on.line=s['L1-CB']||s['L2-CB']; on.T1=on.line&&s.GIS;
+  on.BUS1=on.T1&&(s['A-CB']||s['B-CB']);
+  const bcs=['A-BC','B-BC','C-BC','D-BC'].filter(k=>s[k]);
+  on.BUS2=on.BUS1&&bcs.length>0;
+  on.T2=on.BUS1&&(s['C-CB']||s['D-CB']);
+  on.B33=on.T2&&s['G33-2'];
+  const qd=[0.28,0.26,0.24,0.22].map(x=>x*r.q*lf);
+  on.T3=on.B33&&s['T3-CB']; on.T4=on.B33&&s['T4-CB']; on.B11=on.T3||on.T4;
+  const q=[1,2,3,4].map(i=>on.B11&&s['Q'+i]);
+  q.forEach((v,i)=>P['Q'+(i+1)]=v?qd[i]:0);
+  P.AUX=on.B11?0.35*(0.85+0.15*lf):0;
+  const p11=P.Q1+P.Q2+P.Q3+P.Q4+P.AUX, nT=(on.T3?1:0)+(on.T4?1:0);
+  P.T34loss=nT?nT*tloss(p11/PF/nT,r.t3):0;
+  for(const k of ['T3','T4'])P[k]=on[k]?(p11+P.T34loss)/nT:0;
+  const p33=P.T3+P.T4, ld3=nT?(p11/PF/nT)/r.t3:0;
+  P.T2loss=on.T2?tloss(p33/PF,r.t2):0; P.T2=on.T2?p33+P.T2loss:0;
+  const cd=['C-CB','D-CB'].filter(k=>s[k]); for(const k of ['C-CB','D-CB'])P[k]=on.T2&&s[k]?P.T2/cd.length:0;
+  P['F1-CB']=on.BUS1&&s['F1-CB']?r.f1*lf:0;
+  P['F2-CB']=on.BUS2&&s['F2-CB']?r.f2*lf:0;
+  const fa=on.BUS1&&s['F3-CB1'], fb=on.BUS2&&s['F3-CB2'];
+  P.F3=(fa||fb)?r.f3*lf:0; P['F3-CB1']=fa?(fb?P.F3/2:P.F3):0; P['F3-CB2']=P.F3-P['F3-CB1'];
+  const b2=P['F2-CB']+P['F3-CB2']; P.BUS2=b2;
+  for(const k of ['A-BC','B-BC','C-BC','D-BC'])P[k]=on.BUS2&&s[k]?b2/bcs.length:0;
+  const b1=P['F1-CB']+P['F3-CB1']+P.T2+b2; P.BUS1=on.BUS1?b1:0;
+  const ab=['A-CB','B-CB'].filter(k=>s[k]); for(const k of ab.length?['A-CB','B-CB']:[])P[k]=on.BUS1&&s[k]?b1/ab.length:0;
+  P['A-CB']=P['A-CB']||0;P['B-CB']=P['B-CB']||0;
+  P.T1loss=on.T1?tloss(P.BUS1/PF,r.t1):0; P['T1-HV']=on.T1?P.BUS1+P.T1loss:0;
+  const ll=['L1-CB','L2-CB'].filter(k=>s[k]); for(const k of ['L1-CB','L2-CB'])P[k]=on.T1&&s[k]?P['T1-HV']*1.0008/ll.length:0;
+  P.IN=P['L1-CB']+P['L2-CB'];
+  const ld1=on.T1?(P.BUS1/PF)/r.t1:0, ld2=on.T2?(p33/PF)/r.t2:0;
+  const n=()=>1+(Math.random()-.5)*0.001;
+  const V220=on.line?220*(1.01-0.008*lf)*n():0, V132=on.BUS1?132*(1.02-0.04*ld1)*n():0, V33=on.B33?33*(1.02-0.04*ld2)*n():0, V11=on.B11?11*(1.02-0.04*ld3)*n():0;
+  const I=(p,v)=>v>0?p/PF*1000/(SQ3*v):0;
+  const e=(p,v,lvl,o,ir)=>({P:p,V:v,I:I(p,v),lvl,on:!!o,ir});
+  E={IN:e(P.IN,V220,'220',on.line,1200),'L1-CB':e(P['L1-CB'],V220,'220',on.line,800),'L2-CB':e(P['L2-CB'],V220,'220',on.line,800),
+    'T1-HV':e(P['T1-HV'],V220,'220',on.T1,r.t1*1000/(SQ3*220)),'T1-LV':e(P.BUS1,V132,'132',on.T1,r.t1*1000/(SQ3*132)),
+    'A-CB':e(P['A-CB'],V132,'132',on.BUS1&&s['A-CB'],800),'B-CB':e(P['B-CB'],V132,'132',on.BUS1&&s['B-CB'],800),
+    BUS1:e(P.BUS1,V132,'132',on.BUS1,1600),BUS2:e(P.BUS2,on.BUS2?V132:0,'132',on.BUS2,1600),
+    'C-CB':e(P['C-CB'],V132,'132',on.BUS1&&s['C-CB'],400),'D-CB':e(P['D-CB'],V132,'132',on.BUS1&&s['D-CB'],400),
+    'T2-HV':e(P.T2,V132,'132',on.T2,r.t2*1000/(SQ3*132)),'T2-LV':e(p33,V33,'33',on.T2,r.t2*1000/(SQ3*33)),
+    'F1-CB':e(P['F1-CB'],V132,'132',on.BUS1&&s['F1-CB'],400),'F2-CB':e(P['F2-CB'],V132,'132',on.BUS2&&s['F2-CB'],400),
+    F3:e(P.F3,V132,'132',fa||fb,400),'F3-CB1':e(P['F3-CB1'],V132,'132',fa,400),'F3-CB2':e(P['F3-CB2'],V132,'132',fb,400),
+    SGAN:e(P['F2-CB']+P.F3,V132,'132',P['F2-CB']+P.F3>0,800),
+    G33:e(p33,V33,'33',on.B33,r.t2*1000/(SQ3*33)),AUX:e(P.AUX,V11,'11',on.B11,20),
+    B11:e(p11,V11,'11',on.B11,2*r.t3*1000/(SQ3*11)),
+    LV:e(P.AUX,on.B11?0.415*n():0,'LV',on.B11,900),DC:{P:0.006,V:0.22,I:on.B11?3:27,lvl:'DC',on:true,ir:60}};
+  for(const k of ['T3','T4']){const lvP=on[k]?p11/nT:0;
+    E[k+'-CB']=e(P[k],V33,'33',on[k],400);E[k+'-HV']=e(P[k],V33,'33',on[k],r.t3*1000/(SQ3*33));E[k+'-LV']=e(lvP,V11,'11',on[k],r.t3*1000/(SQ3*11))}
+  for(const k of ['A-BC','B-BC','C-BC','D-BC'])E[k]=e(P[k],V132,'132',on.BUS2&&s[k],1600);
+  for(let i=1;i<=4;i++)E['Q'+i]=e(P['Q'+i],V11,'11',q[i-1],400);
+  R={P,on,ld1,ld2,ld3,V220,V132,V33,V11,deliv:P['F1-CB']+P['F2-CB']+P.F3+P.Q1+P.Q2+P.Q3+P.Q4,aux:P.AUX,loss:P.T1loss+P.T2loss+P.T34loss+(P.IN-P['T1-HV'])};
+}
+function ekey(id){
+  if(E[id])return id;
+  const m={TWR:'IN',GIS:'T1-HV',T1:'T1-HV',BGAN:'BUS1',SGAN:'SGAN',T2:'T2-HV','G33-2':'T2-LV','G33-1':'G33',T3:'T3-HV',T4:'T4-HV',ACDB:'LV',CHG:'LV',CTRL:'LV',BAT:'DC',DCDB:'DC'};
+  if(m[id])return m[id];
+  for(const [p,k] of [['L1-','L1-CB'],['L2-','L2-CB'],['A-','A-CB'],['B-','B-CB'],['C-','C-CB'],['D-','D-CB'],['F1-','F1-CB'],['F2-','F2-CB'],['F3-','F3']])if(id.startsWith(p))return k;
+  return null;
+}
+const rd=id=>E[ekey(id)]||{P:0,V:0,I:0,on:false,lvl:'LV',ir:1};
+function status(c){
+  if(c.sw)return S.sw[c.id]?(rd(c.id).on||c.id==='GIS'&&R.on.T1||c.id==='G33-2'&&R.on.B33?'Closed, carrying load':'Closed, no supply'):'Open';
+  if(c.id==='BAT')return R.on.B11?'Float charging':'Discharging';
+  return rd(c.id).on?'Energised':'De-energised';
+}
+const scls=st=>st==='Open'?'open':/no supply|De-energised/.test(st)?'dead':'ok';
+
+/* ---------------- log ---------------- */
+const hhmm=t=>{const h=Math.floor(t/3600)%24,m=Math.floor(t/60)%60;return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')};
+function log(msg,trip){const li=document.createElement('li');if(trip)li.className='t';const tm=document.createElement('time');tm.textContent=hhmm(simT);li.append(tm,document.createTextNode(msg));$('log').prepend(li);while($('log').children.length>60)$('log').lastChild.remove()}
+
+/* ---------------- 3D ---------------- */
+let renderer,scene,camera,controls,pickables=[],groups={},wireObjs=[],pts,ptsPos,ptsCol,arcs,arcPos,arcCol,arcAcc=0,selBox,labelEls={},fly=null;
+const V3=(x,y,z)=>new THREE.Vector3(x,y,-z);
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.7,metalness:.15});
+const M={steel:mat(0x9aa3a8),dark:mat(0x5d666c),tank:mat(0x6f7a80),porc:mat(0x7a3b22),porcW:mat(0xd9d6cf),conc:mat(0xbdb8ae),wall:new THREE.MeshStandardMaterial({color:0xd8d4cc,roughness:.9,transparent:true,opacity:.92}),panel:mat(0xc9cfd3),panelF:mat(0x3a4650),gis:mat(0x8fa3b3),bat:mat(0x2c3338),blue:mat(0x5576a0)};
+const GB=new THREE.BoxGeometry(1,1,1), GC=new THREE.CylinderGeometry(1,1,1,14);
+function box(g,m,x,y,z,sx,sy,sz){const o=new THREE.Mesh(GB,m);o.position.set(x,y+sy/2,z);o.scale.set(sx,sy,sz);g.add(o);return o}
+function cyl(g,m,x,y,z,r,h,rot){const o=new THREE.Mesh(GC,m);o.scale.set(r,h,r);if(rot){o.rotation.z=Math.PI/2;o.position.set(x,y,z)}else o.position.set(x,y+h/2,z);g.add(o);return o}
+function lattice(g,w,d,h){ // tapering lattice column of lines
+  const pts=[],t=.45;const lv=[0,h*.25,h*.5,h*.75,h];
+  const sq=f=>{const k=1-(1-t)*f;return [[-w/2*k,-d/2*k],[w/2*k,-d/2*k],[w/2*k,d/2*k],[-w/2*k,d/2*k]]};
+  for(let i=0;i<lv.length-1;i++){const a=sq(lv[i]/h),b=sq(lv[i+1]/h);for(let j=0;j<4;j++){const k=(j+1)%4;pts.push(a[j][0],lv[i],a[j][1],b[j][0],lv[i+1],b[j][1], a[j][0],lv[i],a[j][1],b[k][0],lv[i+1],b[k][1], b[j][0],lv[i+1],b[j][1],b[k][0],lv[i+1],b[k][1])}}
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+  const l=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0xaab3b8}));g.add(l);
+  const hit=new THREE.Mesh(GB,new THREE.MeshBasicMaterial({visible:false}));hit.scale.set(w,h,d);hit.position.y=h/2;g.add(hit);return hit;
+}
+function makePart(kind,b,id){
+  const [x0,y0,z0,x1,y1,z1]=b, base=Math.max(0,y0), h=Math.max(.5,y1-base), sx=x1-x0, sz=z1-z0;
+  const g=new THREE.Group();g.position.copy(V3((x0+x1)/2,base,(z0+z1)/2));
+  const along=sx>=sz, L=Math.max(sx,sz), W=Math.min(sx,sz);
+  const at=(u,v)=>along?[u,v]:[v,u]; // u along long axis
+  if(kind==='transformer'||kind==='auxtr'){
+    box(g,M.conc,0,0,0,sx*.9,.3,sz*.9);
+    const tw=along?sx*.55:sx*.8, td=along?sz*.8:sz*.55;
+    box(g,M.tank,0,.3,0,tw,h*.5,td);
+    for(let i=-3;i<=3;i++){const [px,pz]=at(i*L*.075,0);box(g,M.dark,px+(along?0:sx*.36),.5,pz+(along?sz*.36:0),along?L*.05:sx*.12,h*.42,along?sz*.12:L*.05);box(g,M.dark,px-(along?0:sx*.36),.5,pz-(along?sz*.36:0),along?L*.05:sx*.12,h*.42,along?sz*.12:L*.05)}
+    if(kind==='transformer'){for(let i=-1;i<=1;i++){const [px,pz]=at(i*L*.12,-W*.15);cyl(g,M.porc,px,.3+h*.5,pz,.22,h*.38)}
+      const [cx,cz]=at(0,W*.25);const c=cyl(g,M.tank,cx,.3+h*.62,cz,h*.07,L*.35,true);if(!along){c.rotation.z=0;c.rotation.x=Math.PI/2}}
+  }else if(kind==='breaker'){
+    box(g,M.steel,0,0,0,along?L*.8:.3,.25,along?.3:L*.8);
+    for(let i=-1;i<=1;i++){const [px,pz]=at(i*L*.33,0);box(g,M.steel,px,0,pz,.3,h*.45,.3);box(g,M.dark,px,h*.42,pz,.7,.5,.7);cyl(g,M.porc,px,h*.5,pz,.2,h*.48)}
+  }else if(kind==='isolator'){
+    box(g,M.steel,0,0,0,.3,h*.55,.3);box(g,M.steel,0,h*.55,0,along?L*.8:.4,.2,along?.4:L*.8);
+    for(const u of [-L*.3,L*.3]){const [px,pz]=at(u,0);cyl(g,M.porc,px,h*.6,pz,.13,h*.3)}
+    box(g,M.steel,0,h*.92,0,along?L*.62:.08,.08,along?.08:L*.62);
+  }else if(kind==='arrester'||kind==='ct'||kind==='post'){
+    const n=Math.max(1,Math.min(3,Math.round(L/1.6)));
+    for(let i=0;i<n;i++){const u=n===1?0:(i-(n-1)/2)*L/n;const [px,pz]=at(u,0);
+      box(g,M.steel,px,0,pz,.3,h*.48,.3);
+      if(kind==='ct'){cyl(g,M.porc,px,h*.48,pz,.18,h*.32);cyl(g,M.tank,px,h*.8,pz,.34,h*.16)}
+      else cyl(g,kind==='post'?M.porcW:M.porc,px,h*.48,pz,kind==='arrester'?.14:.12,h*.5)}
+  }else if(kind==='gantry'){
+    for(const u of [-L/2+.5,L/2-.5]){const [px,pz]=at(u,0);const c=new THREE.Group();c.position.set(px,0,pz);lattice(c,.9,.9,h);g.add(c)}
+    const [bx,bz]=[along?L:.8,along?.8:L];const bm=new THREE.Group();bm.position.y=h-.9;g.add(bm);
+    const geo=new THREE.EdgesGeometry(new THREE.BoxGeometry(bx,.9,bz,Math.round(L/1.5),1,1));bm.add(new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0xaab3b8})));
+    const hit=new THREE.Mesh(GB,new THREE.MeshBasicMaterial({visible:false}));hit.scale.set(bx,.9,bz);hit.position.y=.45;bm.add(hit);
+  }else if(kind==='tower'){
+    lattice(g,W*.55,W*.55,h*.98);
+    for(const [hh,w] of [[h*.62,sx*.95],[h*.78,sx*.75],[h*.93,sx*.5]]){const geo=new THREE.EdgesGeometry(new THREE.BoxGeometry(along?w:1,1,along?1:w));const l=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0xaab3b8}));l.position.y=hh;g.add(l)}
+  }else if(kind==='gis'){
+    for(const [sx2,sz2,ox,oz] of [[sx,.15,0,-sz/2],[sx,.15,0,sz/2],[.15,sz,-sx/2,0],[.15,sz,sx/2,0]])box(g,M.wall,ox,0,oz,sx2,h,sz2);
+    if(!window.GIS220_MODEL)for(let i=-1;i<=1;i++){const c=cyl(g,M.gis,i*sx*.26,1.1,0,.45,sz*.8,true);c.rotation.z=0;c.rotation.x=Math.PI/2;for(let j=-2;j<=2;j++)box(g,M.blue,i*sx*.26,0,j*sz*.17,.9,.75,.6)}
+  }else if(kind==='building'){box(g,M.wall,0,0,0,sx,h,sz)}
+  else if(kind==='panel'){box(g,M.panel,0,0,0,sx,h,sz);box(g,M.panelF,0,h*.1,0,sx*1.01,h*.75,sz*1.01).material=M.panelF}
+  else if(kind==='battery'){for(let i=0;i<2;i++)box(g,M.steel,0,i*h*.5,0,sx,h*.06,sz);for(let i=-4;i<=4;i++)for(let j=0;j<2;j++)box(g,M.bat,i*sx*.105,.12+j*h*.5,0,sx*.09,h*.36,sz*.8)}
+  g.traverse(o=>{if(o.isMesh){o.userData.cid=id;pickables.push(o);o.castShadow=kind!=='building'}});
+  return g;
+}
+const busC={BUS1:[3.6,9,-93.2],BUS2:[3.8,9,-107.5]};
+function compBox(c){
+  const host=c.host?byId[c.host]:c;
+  if(busC[c.id]){const [x,y,z]=busC[c.id];return new THREE.Box3(V3(-29.5,y-1,z+3.5),V3(37,y+1,z-3.5))}
+  const bx=new THREE.Box3();for(const p of host.parts){const b=p.b;bx.expandByPoint(V3(b[0],Math.max(0,b[1]),b[2]));bx.expandByPoint(V3(b[3],b[4],b[5]))}
+  return bx;
+}
+function initThree(){
+  const el=$('view');
+  renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  el.prepend(renderer.domElement);
+  renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.78;
+  renderer.shadowMap.autoUpdate=true;
+  scene=new THREE.Scene();
+  // sky dome (also used to light the scene through an environment map)
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(1000,48,24),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+    uniforms:{sun:{value:new THREE.Vector3(80,140,-60).normalize()},k:{value:1.25}},
+    vertexShader:'varying vec3 vd;void main(){vd=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:'uniform vec3 sun;uniform float k;varying vec3 vd;void main(){float h=vd.y;vec3 zen=vec3(.30,.52,.86),hor=vec3(.80,.87,.93),gnd=vec3(.55,.56,.52);'+
+      'vec3 c=h>0.?mix(hor,zen,pow(h,.55)):mix(hor,gnd,clamp(-h*6.,0.,1.));float s=max(dot(vd,sun),0.);c+=vec3(1.,.93,.8)*(pow(s,900.)*3.+pow(s,40.)*.25);'+
+      'gl_FragColor=vec4(c*k,1.);}'}));
+  sky.renderOrder=-1;scene.add(sky);
+  { const pm=new THREE.PMREMGenerator(renderer);const es=new THREE.Scene();const sk2=sky.clone();sk2.material=sky.material.clone();sk2.material.uniforms.k.value=.32;es.add(sk2);scene.environment=pm.fromScene(es,.02).texture;pm.dispose() }
+  scene.fog=new THREE.Fog(new THREE.Color(.80,.87,.93).convertSRGBToLinear(),320,1000);
+  camera=new THREE.PerspectiveCamera(42,1,0.5,2200);
+  controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.maxPolarAngle=Math.PI*.48;controls.minDistance=8;controls.maxDistance=420;
+  scene.add(new THREE.HemisphereLight(0xcfe3ff,0x5b4f3e,.3));
+  const sun=new THREE.DirectionalLight(0xfff1dc,1.7);sun.position.set(80,140,60);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);sun.shadow.bias=-.0004;sun.shadow.normalBias=.04;
+  Object.assign(sun.shadow.camera,{left:-120,right:120,top:140,bottom:-140,far:420});scene.add(sun);
+  // ground: textured grass outside, gravel inside the fence, asphalt roads
+  const tex=(base,dots,rep,streak)=>{const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,512,512);
+    for(let i=0;i<dots.n;i++){const l=dots.l0+Math.random()*dots.dl;x.fillStyle=`hsla(${dots.h+Math.random()*dots.dh},${dots.s}%,${l}%,${dots.a})`;const r=dots.r0+Math.random()*dots.dr;
+      if(streak){x.fillRect(Math.random()*512,Math.random()*512,r*.5,r*3)}else{x.beginPath();x.arc(Math.random()*512,Math.random()*512,r,0,7);x.fill()}}
+    const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep[0],rep[1]);t.encoding=THREE.sRGBEncoding;t.anisotropy=renderer.capabilities.getMaxAnisotropy();return t};
+  const plane=(w,d,map,x,z,y,rough)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshStandardMaterial({color:0xffffff,map,roughness:rough||1,metalness:0}));m.userData.lin=1;m.material.userData.lin=1;m.rotation.x=-Math.PI/2;m.position.copy(V3(x,y,z));m.receiveShadow=true;scene.add(m)};
+  const grass=tex('#3f5a2b',{n:26000,h:70,dh:40,s:40,l0:14,dl:26,a:.55,r0:.6,dr:1.6},[60,74],true);
+  const gravel=tex('#8a8378',{n:30000,h:25,dh:20,s:8,l0:28,dl:42,a:.6,r0:.5,dr:1.8},[22,50]);
+  const asph=tex('#34373a',{n:14000,h:200,dh:20,s:4,l0:14,dl:22,a:.5,r0:.4,dr:1},[2,40]);
+  const asph2=tex('#34373a',{n:14000,h:200,dh:20,s:4,l0:14,dl:22,a:.5,r0:.4,dr:1},[22,2]);
+  plane(2000,2000,grass,0,-20,-.06);plane(90.6,204.8,gravel,.1,-19.8,0);
+  plane(6.24,129.4,asph,0,16.5,.03,.9);plane(85.4,6.24,asph2,0,-47,.03,.9);
+  // fence
+  const fp=[[-45.2,-122.2],[45.4,-122.2],[45.4,82.6],[-45.2,82.6],[-45.2,-122.2]].map(([x,z])=>V3(x,2.4,z));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(fp),new THREE.LineBasicMaterial({color:0xb7bec2})));
+  const fb=[];for(const [a,b] of [[[-45.2,-122.2],[45.4,-122.2]],[[45.4,-122.2],[45.4,82.6]],[[45.4,82.6],[-45.2,82.6]],[[-45.2,82.6],[-45.2,-122.2]]]){const n=Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/3);for(let i=0;i<=n;i++){const x=a[0]+(b[0]-a[0])*i/n,z=a[1]+(b[1]-a[1])*i/n;fb.push(V3(x,0,z),V3(x,2.4,z))}}
+  scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(fb),new THREE.LineBasicMaterial({color:0x7d868b})));
+  for(const c of comps){const g=new THREE.Group();groups[c.id]=g;for(const p of c.parts)g.add(makePart(c.kind,p.b,c.id));scene.add(g)}
+  // conductors + flow particles
+  const extra=[ // links not modelled as conductors in the scene: bus ducts, transformer leads, cables
+    
+    
+    ['D-CB',[[-14.1,7,-25],[-16,6,-4.6]],'132'],
+    ['T2-LV',[[-20,.4,4.6],[-17.5,.4,16],[-17.5,.4,39]],'33'],
+    ['T3-HV',[[-17,.4,58],[-22,.4,58],[-22,.4,47],[-25.8,.4,47]],'33'],['T4-HV',[[-17,.4,63],[-22,.4,63],[-22,.4,68],[-25.8,.4,68]],'33'],
+    ['Q1',[[-39.4,.4,43],[-44.6,.4,43]],'11'],['Q2',[[-39.4,.4,50],[-44.6,.4,50]],'11'],['Q3',[[-39.4,.4,64],[-44.6,.4,64]],'11'],['Q4',[[-39.4,.4,71],[-44.6,.4,71]],'11'],
+    ['LV',[[-26,.4,47],[-12.8,.4,32.3]],'LV'],['LV',[[-12.8,.4,32.3],[-18.5,.4,32.3]],'LV'],
+    ['DC',[[-18.5,.4,32.3],[-17.2,.4,17.4]],'DC'],['DC',[[-17.2,.4,17.4],[-18.4,.4,24.5]],'DC']];
+  const all=wires.map(w=>({e:w.e,p:w.p,lvl:(w.e==='L1-CB'||w.e==='L2-CB'||w.e==='T1-HV')?'220':'132'})).concat(extra.map(([e,p,l])=>({e,p,lvl:l})));
+  let np=0;
+  for(const w of all){
+    const v=w.p.map(q=>V3(q[0],q[1],q[2]));let len=0;const cum=[0];for(let i=1;i<v.length;i++){len+=v[i].distanceTo(v[i-1]);cum.push(len)}
+    const line=wireTube(v);scene.add(line);
+    const n=Math.max(1,Math.round(len/2.6));wireObjs.push({...w,v,cum,len,line,n,off:np,ph:Math.random()});np+=n;
+  }
+  ptsPos=new Float32Array(np*3);ptsCol=new Float32Array(np*3);
+  const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(ptsPos,3));pg.setAttribute('color',new THREE.BufferAttribute(ptsCol,3));
+  const cv=document.createElement('canvas');cv.width=cv.height=64;const cx=cv.getContext('2d');const gr=cx.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.45,'rgba(255,255,255,.9)');gr.addColorStop(1,'rgba(255,255,255,0)');cx.fillStyle=gr;cx.fillRect(0,0,64,64);
+  pts=new THREE.Points(pg,new THREE.PointsMaterial({size:.55,map:new THREE.CanvasTexture(cv),vertexColors:true,sizeAttenuation:true,transparent:true,depthWrite:false,toneMapped:false}));pts.material.userData.lin=1;
+  pts.frustumCulled=false;scene.add(pts);
+  selBox=new THREE.Box3Helper(new THREE.Box3(),0xffffff);selBox.visible=false;scene.add(selBox);
+  // labels
+  const major=['TWR','L1-CB','L2-CB','GIS','T1','A-CB','B-CB','BUS1','BUS2','C-CB','D-CB','T2','F1-CB','F2-CB','F3-CB1','G33-1','T3','T4','BAT'];
+  for(const id of major){const c=byId[id];const d=document.createElement('div');d.className='lab';d.style.setProperty('--c',LV[c.lvl]);d.onclick=()=>select(id,true);$('labels').append(d);labelEls[id]=d}
+  // picking
+  const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let down=null;
+  renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+  renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);const h=ray.intersectObjects(pickables,false)[0];if(h){const id=h.object.userData.cid||(h.object.userData.cids&&h.object.userData.cids[h.instanceId]);if(id)select(id,false)}});
+  const ro=new ResizeObserver(size);ro.observe(el);size();
+  view('overview',true);
+  $('loading').remove();
+}
+function loadTransformers(){
+  if(!window.TRANSFORMER_GLTF||!THREE.GLTFLoader)return;
+  new THREE.GLTFLoader().parse(JSON.stringify(window.TRANSFORMER_GLTF),'',gl=>{
+    const tpl=gl.scene;tpl.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+    const mb=new THREE.Box3().setFromObject(tpl),ms=mb.getSize(new THREE.Vector3()),mc=mb.getCenter(new THREE.Vector3());
+    for(const id of ['T1','T2']){const c=byId[id],g=groups[id];if(!c||!g)continue;
+      g.traverse(o=>{if(o.isMesh){const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1)}});g.clear();
+      for(const p of c.parts){const [x0,y0,z0,x1,y1,z1]=p.b,base=Math.max(0,y0),sx=x1-x0,sz=z1-z0;
+        const w=new THREE.Group();w.position.copy(V3((x0+x1)/2,base,(z0+z1)/2));g.add(w);
+        box(w,M.conc,0,0,0,sx*.95,.3,sz*.95);
+        const rot=(ms.x>=ms.z)!==(sx>=sz);const mL=Math.max(ms.x,ms.z),mW=Math.min(ms.x,ms.z);
+        const k=Math.min(Math.max(sx,sz)/mL,Math.min(sx,sz)/mW,(y1-base)/ms.y)*.97;
+        const m=tpl.clone(true);const h=new THREE.Group();h.add(m);m.position.set(-mc.x,-mb.min.y,-mc.z);
+        h.scale.setScalar(k);h.rotation.y=rot?Math.PI/2:0;h.position.y=.3;w.add(h);
+        w.traverse(o=>{if(o.isMesh){o.userData.cid=id;pickables.push(o)}});}
+    }
+    if(S.sel&&selBox)selBox.box.copy(compBox(byId[S.sel]));
+  },err=>console.warn('Transformer model failed to load',err));
+}
+const GIS_SCALE=2.4;
+// pipe-end terminals of the 220 kV GIS model (model coords): two 3-phase feeders face the line bays, two face T1
+const GIS_ENDS={bay:[[[-12.72,3.15,3.78],[-12.00,3.15,3.78],[-11.29,3.15,3.78]],[[-3.04,3.15,3.78],[-2.32,3.15,3.78],[-1.61,3.15,3.78]]],
+  tr:[[[-10.63,13.15,3.08],[-9.85,13.15,3.08],[-9.06,13.15,3.08]],[[-0.92,13.15,3.07],[-0.13,13.15,3.07],[0.64,13.15,3.08]]]};
+function gisXf(){const D=window.GIS220_MODEL,c=comps.find(c=>c.id==='GIS');if(!D||!c)return null;const b=c.parts[0].b;
+  const cx=(b[0]+b[3])/2,cz=(b[2]+b[5])/2,L=D.sz[0],Wd=D.sz[1],s=Math.min((b[3]-b[0])/L,(b[5]-b[2])/Wd)*.94*GIS_SCALE;
+  return {s,f:([X,Y,Z])=>[cx+(X-(D.mn[0]+L/2))*s,(Z-D.mn[2])*s+.02,cz-(Y-(D.mn[1]+Wd/2))*s]}} // twin coords (z not mirrored)
+function sagLine(a,b,sag,n=14){const o=[];for(let i=0;i<=n;i++){const t=i/n;o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t-4*sag*t*(1-t),a[2]+(b[2]-a[2])*t])}return o}
+let gisPipes=[],gisBush=[],gisSup=[],gisJump=[];
+const T1_TOPS=[[29.27,8.15,12.92],[31.06,8.15,12.92],[32.84,8.15,12.92]]; /* caps of the T1 model tall bushing row facing the GIS (twin coords) */ const PIPE_R=.24,BUSH_H=4.6;
+function pipeRoute(A,B,yk,zt){return [A,[A[0],yk,A[2]],[A[0],yk,zt],[B[0],yk,zt],[B[0],yk,B[2]],B]} // twin coords, orthogonal runs
+function lifted(r){const o=[];for(let i=1;i<r.length;i++){const a=r[i-1],b=r[i],n=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/.8));
+  for(let j=(i>1?1:0);j<=n;j++){const t=j/n;o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t+PIPE_R+.06,a[2]+(b[2]-a[2])*t])}}return o}
+function addEndGantryStrings(){ // end bus gantries: strain strings on the bare face too (bus conductors land there on the east end)
+  const Z1=[-89.97,-93.27,-96.58],Z2=[-104.3,-107.6,-110.91];
+  for(const [x,dir,zs] of [[36.85,1,Z1],[36.98,1,Z2],[-35.44,1,Z1],[-35.31,1,Z2]])
+    for(const z of zs)strings.push([[x+dir*2.24,9.51,z],[x,9.02,z]]);
+  // tall bay gantries (A, B, C, D): strings on the face the span from the outgoing gantry lands on, same as the far gantry
+  for(const xs of [[20.52,23.09,25.66],[31.64,34.21,36.78],[-27.21,-24.64,-22.07],[-16.09,-13.52,-10.95]])
+    for(const x of xs)strings.push([[x,11.88,-52.48],[x,11.31,-50.36]]);
+  // tall feeder F1 gantry: strings on the south face where the feeder conductors come up from the bay
+  for(const [x,z] of [[-3.94,-57.79],[-1.37,-57.84],[1.2,-57.88]])strings.push([[x,13.4,z+1.65],[x,12.56,z]]);
+}
+function lineGantryJumpers(){ // 220 kV line gantries: span -> outer string tip, U jumper under the beam -> inner string tip -> drop to the CVT
+  const PH={'Line_Bay_West':[20.1,22.65,25.22],'Line_Bay_East':[31.1,33.65,36.22]},TN=72.6,TS=68.8,TY=9.33;
+  const near=(a,b,t)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<t;
+  const bez=(P,n)=>{const out=[];for(let i=0;i<=n;i++){const t=i/n;let q=P.map(p=>p.slice());while(q.length>1)q=q.slice(1).map((p,k)=>p.map((v,j)=>q[k][j]*(1-t)+v*t));out.push(q[0])}return out};
+  const add=[];
+  for(const g in PH)PH[g].forEach(x=>{const N=[x,TY,TN],S=[x,TY,TS];let e=null;
+    for(const w of wires){if(w.g!==g)continue;const L=w.p.length,a=w.p[0],b=w.p[L-1];
+      if(near(b,[x,9.36,70.97],.3)){e=w.e;const d=[N[0]-b[0],N[1]-b[1],N[2]-b[2]];w.p=w.p.map((q,i)=>{const t=(i/(L-1))**2;return [q[0]+d[0]*t,q[1]+d[1]*t,q[2]+d[2]*t]})}
+      else if(near(a,[x,7.11,70.71],.7)){w.p=bez([S,[S[0],S[1]-1.1,S[2]-.5],[b[0],b[1]+1.4,b[2]-.3],b],14)}}
+    if(e)add.push({e,g,p:bez([N,[x,TY-1.2,TN+.25],[x,TY-3.6,70.7],[x,TY-1.2,TS-.25],S],22)})});
+  wires.push(...add);
+}
+function stringTips(){ // rod ends of the gantry model's insulator strings, placed exactly as loadGantries places the model
+  const MT=[[-2.953,10.926,2.441],[-2.953,10.974,-2.494],[-.001,10.926,2.441],[-.001,11.157,-2.47],[3.004,10.926,2.441],[3.004,11.157,-2.47]];
+  const mc=[0,0,.97],ms=[14.2,15,6.94],T=[];
+  for(const c of comps){if(c.kind!=='gantry')continue;
+    for(const p of c.parts){const [x0,y0,z0,x1,y1,z1]=p.b,sx=x1-x0,sz=z1-z0,h=y1-Math.max(0,y0),along=sx>=sz,L=Math.max(sx,sz),W=Math.min(sx,sz),n=Math.max(1,Math.round(L/16)),seg=L/n;
+      for(let i=0;i<n;i++){const u=-L/2+seg*(i+.5),cx=(x0+x1)/2+(along?u:0),cz=-((z0+z1)/2+(along?0:u));
+        for(const m of MT){const lx=(m[0]-mc[0])*seg/ms[0],ly=m[1]*h/ms[1],lz=(m[2]-mc[2])*W/ms[2];
+          const wx=along?lx:lz,wz=along?lz:-lx;T.push([cx+wx,Math.max(0,y0)+ly,-(cz+wz),c.id])}}}}
+  return T;
+}
+function snapToStrings(){ // every conductor that ends at a gantry beam lands on a string's rod end
+  const T=stringTips(),D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  const onWire=(e,self)=>wires.some(w=>w!==self&&w.p.some((q,i)=>i>0&&i<w.p.length-1&&D(q,e)<.35));
+  const moves=[];
+  for(const w of wires){const L=w.p.length;if(L<2)continue;
+    for(const end of [0,L-1]){const e=w.p[end],o=w.p[end?0:L-1];if(e[1]<8.3)continue;
+      const mid=w.p[Math.floor(L/2)],cand=T.filter(t=>D(t,e)<3.8&&Math.abs(t[1]-e[1])<3.2);if(!cand.length)continue;
+      cand.sort((a,b)=>(D(a,e)+.35*D(a,mid))-(D(b,e)+.35*D(b,mid)));const t=cand[0],dd=D(t,e);
+      if(dd>2.2&&!(o[1]<e[1]-1&&!onWire(e,w)))continue;
+      moves.push([w,end,t])}}
+  for(const [w,end,t] of moves){const L=w.p.length,e=w.p[end],d=[t[0]-e[0],t[1]-e[1],t[2]-e[2]];
+    w.p=w.p.map((q,i)=>{const k=(end?i/(L-1):1-i/(L-1))**2;return [q[0]+d[0]*k,q[1]+d[1]*k,q[2]+d[2]*k]})}
+  // a short lead from a string tip to a junction under the beam: drop it and move the junction onto the tip
+  const isTip=e=>T.some(t=>D(t,e)<.01),drop=new Set();
+  for(const w of wires){const L=w.p.length,a=w.p[0],b=w.p[L-1];for(const [t,e] of [[a,b],[b,a]]){
+    if(!isTip(t)||isTip(e)||e[1]<8.3||D(t,e)>4)continue;
+    const others=wires.filter(v=>v!==w&&!drop.has(v)&&[0,v.p.length-1].some(j=>D(v.p[j],e)<.05&&D(v.p[v.p.length-1-j],t)>.05));if(!others.length)continue;
+    drop.add(w);for(const v of wires)if(v!==w&&D(v.p[0],t)<.01&&D(v.p[v.p.length-1],e)<.05||v!==w&&D(v.p[v.p.length-1],t)<.01&&D(v.p[0],e)<.05)drop.add(v);
+    for(const v of others){const M=v.p.length,end=D(v.p[0],e)<.05?0:M-1,d=[t[0]-e[0],t[1]-e[1],t[2]-e[2]];
+      v.p=v.p.map((q,i)=>{const k=(end?i/(M-1):1-i/(M-1))**2;return [q[0]+d[0]*k,q[1]+d[1]*k,q[2]+d[2]*k]})}}}
+  wires=wires.filter(w=>!drop.has(w));
+
+}
+function ctStuds(){ // live-tank CTs (tower11 model): conductors enter and leave at the centre of the head studs, straight along the stud
+  const m=window.EQUIPMENT_MODELS&&window.EQUIPMENT_MODELS.tower11;if(!m)return;
+  const ST=[[-.9778,3.0788,-.5173],[-.5987,3.0802,-.5227]],D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  for(const it of m.inst){const M=it.m,tp=ST.map(s=>{const w=[0,1,2].map(r=>M[r*4]*s[0]+M[r*4+1]*s[1]+M[r*4+2]*s[2]+M[r*4+3]);return [w[0],w[1],-w[2]]});
+    tp.forEach((t,k)=>{const o=tp[1-k],l=D(t,o),dir=[(t[0]-o[0])/l,(t[1]-o[1])/l,(t[2]-o[2])/l];
+      let best=null,bd=.4;for(const w of wires)for(const end of [0,w.p.length-1]){const dd=D(w.p[end],t);if(dd<bd){bd=dd;best=[w,end]}}
+      if(!best)return;const [w,end]=best,L=w.p.length,e=w.p[end],d=[t[0]-e[0],t[1]-e[1],t[2]-e[2]];
+      let p=w.p.map((q,i)=>{const kk=(end?i/(L-1):1-i/(L-1))**2;return [q[0]+d[0]*kk,q[1]+d[1]*kk,q[2]+d[2]*kk]});
+      const lead=[t[0]+dir[0]*.22,t[1],t[2]+dir[2]*.22];
+      if(end){p.splice(L-1,0,lead)}else{p.splice(1,0,lead)}
+      for(const w2 of wires)if(w2!==w&&D(w2.p[0],w.p[0])<.02&&D(w2.p[w2.p.length-1],w.p[L-1])<.02)w2.p=p.map(q=>q.slice());
+      w.p=p})}
+}
+function gisRewire(){ // conductors: line-bay sealing ends -> GIS bay-side pipes; GIS transformer-side pipes -> T1 HV bushings
+  // CT <-> breaker leads land on the ends of the breaker's top pipe (twin breaker model sits .25 higher than the USD one)
+  wires.forEach(w=>{if(!/Line_Bay/.test(w.g||''))return;[0,w.p.length-1].forEach(i=>{const e=w.p[i];if(e[1]<6.8||e[1]>6.95)return;
+    w.p.forEach(q=>{const d=Math.hypot(q[0]-e[0],q[2]-e[2]);if(d<1.6)q[1]+=.25*(1-d/1.6)**2})})});
+  const X=gisXf();if(!X)return;const K=75.7,w=a=>a.map(v=>v/K);
+  const CSE={'L1-CB':[[1509,487,3596],[1717,487,3596],[1945,487,3596]].map(w),'L2-CB':[[2342,487,3596],[2550,487,3596],[2778,487,3596]].map(w)};
+  const T1B=[[2185,518,825],[2265,518,825],[2345,518,825]].map(w);
+  const bay=GIS_ENDS.bay.map(g=>g.map(X.f)),tr=GIS_ENDS.tr.map(g=>g.map(X.f)),mean=g=>g.reduce((s,p)=>s+p[0],0)/g.length;
+  wires=wires.filter(x=>x.g!=='CSE_to_GIS_West'&&x.g!=='GIS_to_Transformer_220kV'&&x.g!=='T1_LV_to_Bay_B');
+  // T1 132 kV side: caps of the model's far tall bushing row -> bay B sealing-end posts
+  const T1_LV=[[29.27,8.15,8.87],[31.06,8.15,8.87],[32.84,8.15,8.87]],BAYB=[[2384,487,-609],[2611,487,-605],[2819,487,-602]].map(w);
+  T1_LV.forEach((t,k)=>wires.push({e:'B-CB',g:'T1_to_BayB',p:sagLine(t,BAYB[k],.9,20)}));
+  const used=new Set();
+  for(const e of ['L1-CB','L2-CB']){const cm=mean(CSE[e]);let bi=-1;bay.forEach((g,i)=>{if(!used.has(i)&&(bi<0||Math.abs(mean(g)-cm)<Math.abs(mean(bay[bi])-cm)))bi=i});used.add(bi);
+    const G=bay[bi].slice().sort((a,b)=>a[0]-b[0]),zt=CSE[e][0][2]-1.6;CSE[e].forEach((c,k)=>{const r=pipeRoute(G[k],c,G[k][1]+.3+k*.75,zt);gisPipes.push(r);wires.push({e,g:'CSE_to_GIS',p:lifted(r)})})}
+  const tm=mean(T1B),ti=Math.abs(mean(tr[0])-tm)<Math.abs(mean(tr[1])-tm)?0:1,TG=tr[ti].slice().sort((a,b)=>a[0]-b[0]);
+  // GIS -> elevated gas-insulated ducts on steel frames -> SF6/air bushings -> overhead jumpers -> T1 HV bushings
+  const yd=TG[0][1],zb=T1B[0][2]+4.6,xm=mean(T1B);
+  TG.forEach((A,k)=>{const xb=T1_TOPS[k][0],z1=A[2]-1.6-k*1.3,r=[A,[A[0],yd,z1],[xb,yd,z1],[xb,yd,zb]];gisPipes.push(r);
+    const top=[xb,yd+BUSH_H+.35,zb];gisBush.push({x:xb,y:yd,z:zb});
+    const tt=T1_TOPS[k].slice();
+    // rigid tubular jumper: rises from the bushing cap, hooks over, then runs straight down to the T1 bushing terminal
+    let dx=tt[0]-top[0],dz=tt[2]-top[2];const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
+    const H=(a,b)=>[top[0]+dx*a,top[1]+b,top[2]+dz*a],ctrl=[top,H(0,.45),H(.12,.95),H(.45,1.2),H(.8,1.05)];
+    const Ls=ctrl[4],J=[];for(let i=0;i<=10;i++){const u=i/10;J.push([Ls[0]+(tt[0]-Ls[0])*u,Ls[1]+(tt[1]-Ls[1])*u,Ls[2]+(tt[2]-Ls[2])*u])}
+    const crv=new THREE.CatmullRomCurve3(ctrl.concat(J.slice(1)).map(q=>new THREE.Vector3(q[0],q[1],-q[2])),false,'centripetal');
+    gisJump.push({crv,clamp:[Ls[0]+(tt[0]-Ls[0])*.82,Ls[1]+(tt[1]-Ls[1])*.82,Ls[2]+(tt[2]-Ls[2])*.82]});
+    const Jp=crv.getPoints(40).map(v=>[v.x,v.y+.1,-v.z]);
+    const up=[];for(let i=1;i<=6;i++)up.push([xb+.45,yd+BUSH_H*i/6,zb]);
+    wires.push({e:'T1-HV',g:'GIS_to_T1',p:lifted(r).concat(up,Jp)});
+    // frames: every ~3.5 m along each run, plus a tall frame under the bushing
+    for(let i=1;i<r.length;i++){const a=r[i-1],b=r[i],L=Math.hypot(b[0]-a[0],b[2]-a[2]),n=Math.floor(L/3.5);for(let j=1;j<=n;j++){const u=j/(n+1);gisSup.push([a[0]+(b[0]-a[0])*u,yd,a[2]+(b[2]-a[2])*u,0])}}
+    gisSup.push([xb,yd,zb,1])});
+}
+const GIS_SMOOTH={iter:6,crease:38}; // pipe smoothing: Taubin passes on curved areas only, then creased smooth normals
+function smoothGIS(pos,idx,o){
+  const nv=pos.length/3,nf=idx.length/3,fn=new Float32Array(nf*3),fa=new Float32Array(nf);
+  const faceN=()=>{for(let f=0;f<nf;f++){const a=idx[f*3]*3,b=idx[f*3+1]*3,c=idx[f*3+2]*3;
+    const ux=pos[b]-pos[a],uy=pos[b+1]-pos[a+1],uz=pos[b+2]-pos[a+2],vx=pos[c]-pos[a],vy=pos[c+1]-pos[a+1],vz=pos[c+2]-pos[a+2];
+    let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.hypot(x,y,z)||1e-9;fn[f*3]=x/l;fn[f*3+1]=y/l;fn[f*3+2]=z/l;fa[f]=l}};
+  // vertex -> faces and vertex -> neighbours (CSR)
+  const cnt=new Uint32Array(nv+1);for(let i=0;i<idx.length;i++)cnt[idx[i]+1]++;for(let v=0;v<nv;v++)cnt[v+1]+=cnt[v];
+  const vf=new Uint32Array(idx.length),fill=cnt.slice(0,nv);for(let i=0;i<idx.length;i++)vf[fill[idx[i]]++]=(i/3)|0;
+  faceN();const cs=Math.cos(o.crease*Math.PI/180);
+  // a vertex is smoothable when all its faces bend gently (curved pipe wall), not on a flange edge / sharp corner
+  const ok=new Uint8Array(nv);for(let v=0;v<nv;v++){let mn=1;const f0=vf[cnt[v]];
+    for(let k=cnt[v];k<cnt[v+1];k++){const f=vf[k];for(let j=k+1;j<cnt[v+1];j++){const g=vf[j];mn=Math.min(mn,fn[f*3]*fn[g*3]+fn[f*3+1]*fn[g*3+1]+fn[f*3+2]*fn[g*3+2])}}
+    ok[v]=cnt[v+1]-cnt[v]>=3&&mn>cs?1:0}
+  const tmp=new Float32Array(pos.length);
+  const pass=w=>{tmp.set(pos);for(let v=0;v<nv;v++){if(!ok[v])continue;let sx=0,sy=0,sz=0,n=0;
+    for(let k=cnt[v];k<cnt[v+1];k++){const f=vf[k];for(let j=0;j<3;j++){const u=idx[f*3+j];if(u===v)continue;sx+=pos[u*3];sy+=pos[u*3+1];sz+=pos[u*3+2];n++}}
+    if(!n)continue;tmp[v*3]+=w*(sx/n-pos[v*3]);tmp[v*3+1]+=w*(sy/n-pos[v*3+1]);tmp[v*3+2]+=w*(sz/n-pos[v*3+2])}pos.set(tmp)};
+  for(let i=0;i<o.iter;i++){pass(.5);pass(-.53)}   // Taubin: smooths bumps without shrinking the pipes
+  faceN();
+  // creased normals: each corner averages only the neighbouring faces that bend less than the crease angle
+  const P=new Float32Array(nf*9),N=new Float32Array(nf*9);
+  for(let f=0;f<nf;f++)for(let j=0;j<3;j++){const v=idx[f*3+j],o9=f*9+j*3;P[o9]=pos[v*3];P[o9+1]=pos[v*3+1];P[o9+2]=pos[v*3+2];
+    let x=0,y=0,z=0;for(let k=cnt[v];k<cnt[v+1];k++){const g=vf[k];if(fn[f*3]*fn[g*3]+fn[f*3+1]*fn[g*3+1]+fn[f*3+2]*fn[g*3+2]<cs)continue;x+=fn[g*3]*fa[g];y+=fn[g*3+1]*fa[g];z+=fn[g*3+2]*fa[g]}
+    const l=Math.hypot(x,y,z)||1;N[o9]=x/l;N[o9+1]=y/l;N[o9+2]=z/l}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('normal',new THREE.BufferAttribute(N,3));return g}
+function loadGIS220(){
+  const D=window.GIS220_MODEL,c=byId.GIS;if(!D||!c||!groups.GIS)return;
+  const dec=(b,T)=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new T(u.buffer)};
+  const q=dec(D.p,Uint16Array),n=q.length/3,pos=new Float32Array(q.length);
+  const b=c.parts[0].b,cx=(b[0]+b[3])/2,cz=(b[2]+b[5])/2,hx=b[3]-b[0],hz=b[5]-b[2];
+  const L=D.sz[0],Wd=D.sz[1],s=Math.min(hx/L,hz/Wd)*.94*GIS_SCALE,mx=D.mn[0]+L/2,my=D.mn[1]+Wd/2;
+  for(let i=0;i<n;i++){const X=D.mn[0]+q[i*3]/65535*D.sz[0],Y=D.mn[1]+q[i*3+1]/65535*D.sz[1],Z=D.mn[2]+q[i*3+2]/65535*D.sz[2];
+    pos[i*3]=cx+(X-mx)*s;pos[i*3+1]=(Z-D.mn[2])*s+.02;pos[i*3+2]=-cz+(Y-my)*s}
+  const geo=smoothGIS(pos,dec(D.i,Uint32Array),GIS_SMOOTH);
+  const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(0xb9c2c8).convertSRGBToLinear(),metalness:.45,roughness:.38,side:THREE.DoubleSide}));
+  m.material.userData.lin=1;m.castShadow=m.receiveShadow=true;m.userData.cid='GIS';scene.add(m);pickables.push(m);
+  // grow the hall walls around the larger model
+  geo.computeBoundingBox();const bb=geo.boundingBox,pad=.7,x0=Math.min(bb.min.x-pad,b[0]),x1=Math.max(bb.max.x+pad,b[3]),z0=Math.min(bb.min.z-pad,-b[5]),z1=Math.max(bb.max.z+pad,-b[2]),h=b[4];
+  groups.GIS.traverse(o=>{if(o.isMesh&&o.material===M.wall)o.visible=false});
+  for(const [px,pz,sx,sz] of [[(x0+x1)/2,z0,x1-x0,.15],[(x0+x1)/2,z1,x1-x0,.15],[x0,(z0+z1)/2,.15,z1-z0],[x1,(z0+z1)/2,.15,z1-z0]]){
+    const w=new THREE.Mesh(GB,M.wall);w.scale.set(sx,h,sz);w.position.set(px,h/2,pz);w.castShadow=w.receiveShadow=true;w.userData.cid='GIS';scene.add(w);pickables.push(w)}
+}
+function loadStrings(){ // insulator tension strings that the USD adds on gantry faces
+  if(!strings.length||window.GANTRY_BOTH_SIDES)return; /* the gantry model already carries strings on both faces */const parts=[],q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),m4=new THREE.Matrix4(),sc=new THREE.Vector3();
+  const disc=new THREE.CylinderGeometry(.12,.12,.045,14),rod=new THREE.CylinderGeometry(.022,.022,1,6);
+  const mi=new THREE.MeshStandardMaterial({color:new THREE.Color(0x2f8f6a).convertSRGBToLinear(),roughness:.25,metalness:.1});mi.userData.lin=1;
+  const mr=new THREE.MeshStandardMaterial({color:new THREE.Color(0x9aa3a8).convertSRGBToLinear(),roughness:.5,metalness:.6});mr.userData.lin=1;
+  const N=14,D=new THREE.InstancedMesh(disc,mi,strings.length*N),Rd=new THREE.InstancedMesh(rod,mr,strings.length);let k=0;
+  strings.forEach(([a,b],j)=>{const A=V3(...a),B=V3(...b),dir=B.clone().sub(A),L=dir.length();dir.normalize();q.setFromUnitVectors(up,dir);
+    Rd.setMatrixAt(j,m4.compose(A.clone().addScaledVector(dir,L/2),q,sc.set(1,L,1)));
+    for(let i=0;i<N;i++)D.setMatrixAt(k++,m4.compose(A.clone().addScaledVector(dir,L*(.1+.8*i/(N-1))),q,sc.set(1,1,1)))});
+  for(const o of [D,Rd]){o.instanceMatrix.needsUpdate=true;o.castShadow=true;o.frustumCulled=false;scene.add(o)}
+}
+function loadGisPipes(){ // gas-insulated line ducts with flanges at every bend
+  if(!gisPipes.length)return;const mt=new THREE.MeshStandardMaterial({color:new THREE.Color(0xb9c2c8).convertSRGBToLinear(),metalness:.45,roughness:.38});mt.userData.lin=1;
+  const fl=new THREE.MeshStandardMaterial({color:new THREE.Color(0x8d969c).convertSRGBToLinear(),metalness:.5,roughness:.4});fl.userData.lin=1;
+  const sph=new THREE.SphereGeometry(PIPE_R,16,10),ring=new THREE.CylinderGeometry(PIPE_R*1.35,PIPE_R*1.35,.08,20),up=new THREE.Vector3(0,1,0);
+  for(const r of gisPipes){const v=r.map(q=>V3(...q));
+    for(let i=1;i<v.length;i++){const a=v[i-1],b=v[i],L=a.distanceTo(b);if(L<1e-3)continue;const d=b.clone().sub(a).normalize();
+      const c=new THREE.Mesh(GC,mt);c.scale.set(PIPE_R,L,PIPE_R);c.position.copy(a).addScaledVector(d,L/2);c.quaternion.setFromUnitVectors(up,d);c.castShadow=c.receiveShadow=true;c.userData.cid='GIS';scene.add(c);pickables.push(c);
+      for(const t of [.06,L-.06]){const f=new THREE.Mesh(ring,fl);f.position.copy(a).addScaledVector(d,t);f.quaternion.setFromUnitVectors(up,d);f.castShadow=true;scene.add(f)}}
+    for(let i=1;i<v.length-1;i++){const s=new THREE.Mesh(sph,mt);s.position.copy(v[i]);s.castShadow=true;scene.add(s)}}
+  // steel support frames
+  const st=new THREE.MeshStandardMaterial({color:new THREE.Color(0x6d7378).convertSRGBToLinear(),metalness:.55,roughness:.5});st.userData.lin=1;
+  const beam=(a,b,w)=>{const L=a.distanceTo(b),m=new THREE.Mesh(GB,st);m.scale.set(w,L,w);m.position.copy(a).lerp(b,.5);m.quaternion.setFromUnitVectors(up,b.clone().sub(a).normalize());m.castShadow=true;scene.add(m)};
+  for(const [x,y,z,big] of gisSup){const h=y-PIPE_R,w=big?1.5:.9,c=[[-w/2,-w/2],[w/2,-w/2],[w/2,w/2],[-w/2,w/2]],P=c.map(([dx,dz])=>[V3(x+dx,0,z+dz),V3(x+dx,h,z+dz)]);
+    P.forEach(([b,t])=>beam(b,t,.1));
+    for(let i=0;i<4;i++){const [b0,t0]=P[i],[b1,t1]=P[(i+1)%4];beam(t0,t1,.09);const lv=big?3:2;for(let j=0;j<lv;j++){const y0=h*j/lv,y1=h*(j+1)/lv;
+      beam(b0.clone().setY(y0),b1.clone().setY(y1),.05);beam(b1.clone().setY(y0),b0.clone().setY(y1),.05)}}
+    const pl=new THREE.Mesh(GB,st);pl.scale.set(w+.2,.08,w+.2);pl.position.copy(V3(x,h,z));scene.add(pl)}
+  // SF6-to-air bushings with sheds, cap and terminal stud
+  const bm=new THREE.MeshStandardMaterial({color:new THREE.Color(0x8a8f92).convertSRGBToLinear(),roughness:.55,metalness:.1});bm.userData.lin=1;
+  const shed=new THREE.CylinderGeometry(.36,.36,.05,18);
+  for(const b of gisBush){const base=V3(b.x,b.y,b.z);
+    const fl2=new THREE.Mesh(GC,fl);fl2.scale.set(.42,.35,.42);fl2.position.copy(base).add(new THREE.Vector3(0,.25,0));scene.add(fl2);
+    const core=new THREE.Mesh(GC,bm);core.scale.set(.24,BUSH_H,.24);core.position.copy(base).add(new THREE.Vector3(0,BUSH_H/2+.3,0));core.castShadow=true;core.userData.cid='GIS';scene.add(core);pickables.push(core);
+    const n=26;const sh=new THREE.InstancedMesh(shed,bm,n),m4=new THREE.Matrix4();for(let i=0;i<n;i++){const r=1-.35*i/n;m4.makeScale(r,1,r).setPosition(base.x,base.y+.6+i*(BUSH_H-.5)/n,base.z);sh.setMatrixAt(i,m4)}sh.castShadow=true;scene.add(sh);
+    const cap=new THREE.Mesh(GC,fl);cap.scale.set(.2,.25,.2);cap.position.copy(base).add(new THREE.Vector3(0,BUSH_H+.42,0));scene.add(cap)}
+  const al=new THREE.MeshStandardMaterial({color:new THREE.Color(0xa7adb1).convertSRGBToLinear(),metalness:.6,roughness:.35});al.userData.lin=1;
+  for(const j of gisJump){const m=new THREE.Mesh(new THREE.TubeGeometry(j.crv,80,.075,10,false),al);m.castShadow=true;m.userData.cid='T1';scene.add(m);pickables.push(m);
+    const c=new THREE.Mesh(GC,fl);c.scale.set(.13,.3,.13);c.position.copy(V3(...j.clamp));const d=j.crv.getTangent(.85);c.quaternion.setFromUnitVectors(up,d);scene.add(c)}
+}
+function mergeByMaterial(root){ // one mesh per material instead of thousands of small Blender pieces (conductors dropped)
+  root.updateMatrixWorld(true);const by=new Map();
+  root.traverse(o=>{if(!o.isMesh||!o.material||/^Conductor/.test(o.material.name))return;const k=o.material.name;if(!by.has(k))by.set(k,{mat:o.material,list:[]});
+    const src=o.geometry,ix=src.index,N=ix?ix.count:src.attributes.position.count,g=new THREE.BufferGeometry();
+    for(const n of ['position','normal','uv']){const a=src.attributes[n];if(!a)continue;const sz=a.itemSize,arr=new Float32Array(N*sz),gf=[a.getX,a.getY,a.getZ];
+      for(let i=0;i<N;i++){const v=ix?ix.getX(i):i;for(let j=0;j<sz;j++)arr[i*sz+j]=gf[j].call(a,v)}g.setAttribute(n,new THREE.BufferAttribute(arr,sz))}
+    g.applyMatrix4(o.matrixWorld);if(!g.attributes.normal)g.computeVertexNormals();by.get(k).list.push(g)});
+  const out=new THREE.Group();
+  for(const {mat,list} of by.values()){const names=['position','normal','uv'].filter(n=>list.every(g=>g.attributes[n]));
+    const geo=new THREE.BufferGeometry();
+    for(const n of names){const sz=list[0].attributes[n].itemSize,tot=list.reduce((a,g)=>a+g.attributes[n].count,0),arr=new Float32Array(tot*sz);let off=0;
+      for(const g of list){const a=g.attributes[n];const gf=[a.getX,a.getY,a.getZ];for(let i=0;i<a.count;i++)for(let j=0;j<sz;j++)arr[(off+i)*sz+j]=gf[j].call(a,i);off+=a.count}
+      geo.setAttribute(n,new THREE.BufferAttribute(arr,sz))}
+    if(!names.includes('normal'))geo.computeVertexNormals();out.add(new THREE.Mesh(geo,mat))}
+  return out}
+function loadGantries(){
+  if(!window.GANTRY_GLB_B64||!THREE.GLTFLoader)return;
+  const bin=atob(window.GANTRY_GLB_B64),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+  new THREE.GLTFLoader().parse(buf.buffer,'',gl=>{
+    const tpl=mergeByMaterial(gl.scene);tpl.traverse(o=>{if(o.isMesh){o.castShadow=true;const mt=o.material;if(mt&&mt.metalness>.4){mt.metalness=.3;mt.roughness=Math.max(mt.roughness,.45)}}});
+    // fixed reference box (the original 15 m gantry) so beams and string tips stay where the USD conductors land
+    const mb=new THREE.Box3(new THREE.Vector3(-7.1,0,-2.5),new THREE.Vector3(7.1,15,4.44)),ms=mb.getSize(new THREE.Vector3()),mc=mb.getCenter(new THREE.Vector3());
+    for(const c of comps){if(c.kind!=='gantry')continue;const g=groups[c.id];if(!g)continue;
+      g.traverse(o=>{if(o.isMesh){const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1)}});g.clear();
+      for(const p of c.parts){const [x0,y0,z0,x1,y1,z1]=p.b,sx=x1-x0,sz=z1-z0,h=y1-Math.max(0,y0),along=sx>=sz,L=Math.max(sx,sz),W=Math.min(sx,sz);
+        const n=Math.max(1,Math.round(L/16)),seg=L/n;
+        for(let i=0;i<n;i++){const u=-L/2+seg*(i+.5);const w=new THREE.Group();
+          w.position.copy(V3((x0+x1)/2+(along?u:0),Math.max(0,y0),(z0+z1)/2+(along?0:u)));w.rotation.y=along?0:Math.PI/2;g.add(w);
+          const m=tpl.clone(true);m.position.set(-mc.x,-mb.min.y,-mc.z);const hh=new THREE.Group();hh.add(m);hh.scale.set(seg/ms.x,h/ms.y,W/ms.z);w.add(hh)}}
+      g.traverse(o=>{if(o.isMesh){o.userData.cid=c.id;pickables.push(o)}});
+    }
+  },err=>console.warn('Gantry model failed to load',err));
+}
+function weld(pos,idx){const map=new Map(),np=[],rm=new Uint32Array(pos.length/3);
+  for(let v=0;v<pos.length/3;v++){const k=Math.round(pos[v*3]*2e4)+','+Math.round(pos[v*3+1]*2e4)+','+Math.round(pos[v*3+2]*2e4);let j=map.get(k);if(j===undefined){j=np.length/3;map.set(k,j);np.push(pos[v*3],pos[v*3+1],pos[v*3+2])}rm[v]=j}
+  const ni=new Uint32Array(idx.length);for(let i=0;i<idx.length;i++)ni[i]=rm[idx[i]];return {pos:new Float32Array(np),idx:ni}}
+function loadEquipment(){
+  const D=window.EQUIPMENT_MODELS;if(!D)return;
+  const owner={};for(const c of comps)for(const p of c.parts)owner[p.n]=c.id;owner._phase_tower='TWR';
+  const covered=new Set();for(const t in D)for(const i of D[t].inst)covered.add(i.n==='_phase_tower'?'_phase_tower/scene_root':i.n);
+  for(const c of comps){if(!c.parts.length||!c.parts.every(p=>covered.has(p.n))||!groups[c.id])continue;const g=groups[c.id];
+    g.traverse(o=>{if(o.isMesh){const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1)}});g.clear()}
+  const dec=(b,T)=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new T(u.buffer)};
+  const m4=new THREE.Matrix4();
+  for(const t in D){const ty=D[t];
+    for(const p of ty.parts){
+      const q=dec(p.p,Uint16Array),pos=new Float32Array(q.length);for(let i=0;i<q.length;i++){const a=i%3;pos[i]=p.mn[a]+q[i]/65535*p.sz[a]}
+      let geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setIndex(new THREE.BufferAttribute(dec(p.i,p.w===32?Uint32Array:Uint16Array),1));geo.computeVertexNormals();
+      const smooth=t==='tower11';if(smooth){const W=weld(pos,dec(p.i,p.w===32?Uint32Array:Uint16Array));geo=smoothGIS(W.pos,W.idx,{iter:0,crease:p.c[0]+p.c[1]+p.c[2]===0?31:40})}
+      const mt=new THREE.MeshStandardMaterial({color:new THREE.Color(p.c[0],p.c[1],p.c[2]).convertLinearToSRGB(),metalness:Math.min(.3,p.m),roughness:.55,side:THREE.DoubleSide,flatShading:!smooth});
+      const im=new THREE.InstancedMesh(geo,mt,ty.inst.length);
+      ty.inst.forEach((it,k)=>{m4.set(...it.m);im.setMatrixAt(k,m4)});im.instanceMatrix.needsUpdate=true;
+      im.castShadow=im.receiveShadow=true;im.userData.cids=ty.inst.map(it=>owner[it.n]);im.computeBoundingSphere&&im.computeBoundingSphere();
+      im.frustumCulled=false;scene.add(im);pickables.push(im);
+    }}
+}
+function size(){const el=$('view');const w=el.clientWidth,h=el.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+const VIEWS={overview:[[95,120,-175],[0,0,-25]],incoming:[[75,48,25],[25,4,58]],t1:[[62,30,-12],[29,4,14]],bus:[[48,62,-45],[2,4,-98]],t2:[[-75,42,-22],[-18,3,32]]};
+function flyTo(pos,tgt,instant){const p=V3(...pos),t=V3(...tgt);if(instant){camera.position.copy(p);controls.target.copy(t);controls.update();return}fly={p0:camera.position.clone(),t0:controls.target.clone(),p,t,s:performance.now()}}
+function view(v,instant){document.querySelectorAll('#vbar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));const [p,t]=VIEWS[v];flyTo(p,t,instant)}
+function focus(id){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vector3()),s=b.getSize(new THREE.Vector3());const d=Math.max(14,s.length()*1.3);
+  const dir=camera.position.clone().sub(controls.target).normalize();fly={p0:camera.position.clone(),t0:controls.target.clone(),t:c,p:c.clone().add(dir.multiplyScalar(d)),s:performance.now()}}
+const col=new THREE.Color();
+function frame(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;stepSparks(dt);if((texTick+=dt)>1){texTick=0;applySurfaceTextures()}
+  if(fly){const k=Math.min(1,(now-fly.s)/900),e=k<.5?2*k*k:1-(-2*k+2)**2/2;camera.position.lerpVectors(fly.p0,fly.p,e);controls.target.lerpVectors(fly.t0,fly.t,e);if(k>=1)fly=null}
+  controls.update();
+  for(const w of wireObjs){
+    const el=E[w.e]||{on:false,I:0,ir:1};const live=el.on&&el.P>0.001;const f=live?Math.min(1.4,el.I/el.ir):0;
+    if(!S.paused&&live)w.ph=(w.ph+dt*(3+16*f)/Math.max(w.len,1))%1;
+    col.set(live?LV[w.lvl]:'#000');const br=live?.55+.6*Math.min(1,f):0;
+    for(let i=0;i<w.n;i++){const t=((i/w.n)+w.ph)%1*w.len;let j=1;while(j<w.cum.length-1&&w.cum[j]<t)j++;const a=w.v[j-1],b=w.v[j],seg=(w.cum[j]-w.cum[j-1])||1,u=(t-w.cum[j-1])/seg;const o=(w.off+i)*3;
+      if(live){ptsPos[o]=a.x+(b.x-a.x)*u;ptsPos[o+1]=a.y+(b.y-a.y)*u+.05;ptsPos[o+2]=a.z+(b.z-a.z)*u}else{ptsPos[o+1]=-999}
+      ptsCol[o]=col.r*br;ptsCol[o+1]=col.g*br;ptsCol[o+2]=col.b*br}
+  }
+  pts.geometry.attributes.position.needsUpdate=true;pts.geometry.attributes.color.needsUpdate=true;
+  // labels
+  if(S.labels){const r=$('view').getBoundingClientRect();const placed=[];const order=Object.keys(labelEls).sort((a,b)=>(b===S.sel)-(a===S.sel));
+    for(const id of order){const b=compBox(byId[id]);const c=b.getCenter(new THREE.Vector3());c.y=b.max.y+1.2;c.project(camera);const d=labelEls[id];
+    if(c.z>1||c.x<-1.1||c.x>1.1||c.y<-1.1||c.y>1.1){d.style.display='none';continue}
+    const x=(c.x+1)/2*r.width,y=(1-c.y)/2*r.height,w=d.offsetWidth||150,hh=d.offsetHeight||34,bx=[x-w/2,y-hh,x+w/2,y];
+    if(placed.some(q=>bx[0]<q[2]&&bx[2]>q[0]&&bx[1]<q[3]&&bx[3]>q[1])){d.style.visibility='hidden';d.style.left=x+'px';d.style.top=y+'px';continue}
+    placed.push(bx);d.style.display='';d.style.visibility='';d.style.left=x+'px';d.style.top=y+'px'}}
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+function linearize(){scene.traverse(o=>{const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):[];for(const m of ms){if(m.userData.lin||!m.color)continue;m.userData.lin=1;m.color.convertSRGBToLinear()}})}
+const WIRE_R=.035; // conductor radius = the rod end of the gantry insulator strings
+function wireTube(v){const q=v.filter((p,i)=>i===0||p.distanceToSquared(v[i-1])>1e-6),mat=new THREE.MeshStandardMaterial({color:0x4a535a,metalness:.25,roughness:.45});mat.userData.lin=1;
+  if(q.length<2)return new THREE.Mesh(new THREE.BufferGeometry(),mat);
+  const c=new THREE.CurvePath();for(let i=1;i<q.length;i++)c.add(new THREE.LineCurve3(q[i-1],q[i]));
+  return new THREE.Mesh(new THREE.TubeGeometry(c,Math.max(2,(q.length-1)*2),WIRE_R,6,false),mat)}
+function paintWires(){for(const w of wireObjs){const el=E[w.e];w.line.material.color.set(el&&el.on&&el.P>0.001?'#d4d9de':'#4a535a').convertSRGBToLinear();w.line.material.opacity=1}}
+
+/* ---------------- selection & card ---------------- */
+function embedInit(){
+  if(!new URLSearchParams(location.search).has('embed')||window.parent===window)return;
+  document.body.classList.add('embed');S.auto=true;
+  const O=location.origin;let quiet=false;const orig=select;
+  select=function(id,fl){orig(id,fl);if(!quiet)window.parent.postMessage({type:'gt-select',id},O)};
+  addEventListener('message',e=>{
+    if(e.origin!==O||!e.data||typeof e.data!=='object')return;const m=e.data;
+    if(m.type==='gt-select'&&byId[m.id]){quiet=true;try{select(m.id,true)}finally{quiet=false}}
+    if(m.type==='gt-status'&&m.status){for(const id in labelEls){const st=m.status[id];labelEls[id].style.setProperty('--st',st&&st!=='normal'&&st!=='unconfigured'?(m.colors||{})[st]||'transparent':'transparent');labelEls[id].title=st?('Status: '+st):''}}
+    if(m.type==='gt-sw'&&m.breakers){let ch=false;for(const id in m.breakers){if(byId[id]&&byId[id].sw){const v=m.breakers[id]==='closed';if(S.sw[id]!==v){S.sw[id]=v;ch=true}}}if(ch)update(true)}
+    if(m.type==='gt-view'){view(m.v||'overview',true)}
+    if(m.type==='gt-filter'){for(const id in labelEls){if(m.ids&&!m.ids.includes(id))labelEls[id].dataset.hide='1';else delete labelEls[id].dataset.hide}}
+  });
+  setTimeout(()=>window.parent.postMessage({type:'gt-ready'},O),300);
+}
+function select(id,fromLabel){
+  S.sel=id;const c=byId[id];
+  if(selBox&&c){selBox.box.copy(compBox(c));selBox.visible=true}
+  if(renderer&&(fromLabel||true))focus(id);
+  document.querySelectorAll('#sld [data-id]').forEach(g=>g.classList.toggle('sel',g.dataset.id===id));
+  document.querySelectorAll('#tb tr').forEach(tr=>tr.classList.toggle('cur',tr.dataset.id===id));
+  card();snap();
+}
+const f1=(x,d=1)=>Number.isFinite(x)?x.toFixed(d):'–';
+function card(){
+  const id=S.sel;if(!id)return;const c=byId[id];const r=rd(id);const st=status(c);
+  let rows=[['Voltage',r.V?(r.V<1?f1(r.V*1000,0)+' V':f1(r.V,1)+' kV'):'0 kV'],['Current',f1(r.I,0)+' A'],['Power',f1(r.P,r.P<1?3:1)+' MW'],['Loading',f1(r.ir?r.I/r.ir*100:0,0)+' %']];
+  if(['T1','T2','T3','T4'].includes(id)){const hv=E[id+'-HV'],lv=E[id+'-LV'],ld=id==='T1'?R.ld1:id==='T2'?R.ld2:(hv.on?R.ld3:0),ls=id==='T1'?R.P.T1loss:id==='T2'?R.P.T2loss:(hv.on?R.P.T34loss/((R.on.T3?1:0)+(R.on.T4?1:0)):0);
+    rows=[['HV side',f1(hv.V,1)+' kV · '+f1(hv.I,0)+' A'],['LV side',f1(lv.V,1)+' kV · '+f1(lv.I,0)+' A'],['Power through',f1(lv.P,1)+' MW'],['Loading',f1(ld*100,0)+' %'],['Losses',f1(ls*1000,0)+' kW'],['Top-oil temp (sim.)',f1(hv.on?32+48*ld*ld:24,0)+' °C']]}
+  if(id==='BAT'){rows=[['Voltage','220 V DC'],['Current',R.on.B11?'3 A charge':'27 A discharge'],['State of charge',f1(battSoc,0)+' %'],['Backup left',R.on.B11?'Full':f1(battSoc/100*8,1)+' h']]}
+  const lv=c.lvl;
+  $('card').innerHTML=`<h3>${esc(c.label)}</h3><div class="meta">${esc(KIND[c.kind]||c.kind)} · <span style="color:${LV[lv]}">${LVN[lv]}</span>${c.parts.length?' · '+c.parts.length+' model part'+(c.parts.length>1?'s':''):''}</div>
+  <p><span class="pill ${scls(st)}">${esc(st)}</span></p><p>${esc(c.fn)}</p>
+  <div class="readings">${rows.map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+  ${c.sw?`<div class="row"><button class="pri" id="tg">${S.sw[id]?'Open breaker':'Close breaker'}</button>${S.sw[id]?'<button class="warn" id="flt">Simulate fault</button>':''}</div>`:''}
+  ${c.parts.length?`<p class="note" style="margin-top:8px">Model: ${esc(c.parts.slice(0,4).map(p=>p.n.split('/').pop()).join(', '))}${c.parts.length>4?' …':''}</p>`:''}`;
+  if(c.sw){$('tg').onclick=()=>toggle(id);const fb=$('flt');if(fb)fb.onclick=()=>fault(id)}
+}
+function toggle(id,quiet){S.sw[id]=!S.sw[id];if(!quiet)log(`${byId[id].label} ${S.sw[id]?'closed':'opened'} by operator`);update(true)}
+const RELAY={'L1-CB':'distance protection (21)','L2-CB':'distance protection (21)',GIS:'transformer differential (87T)','A-CB':'overcurrent (51)','B-CB':'overcurrent (51)','C-CB':'T2 differential (87T)','D-CB':'T2 differential (87T)','F1-CB':'distance protection (21)','F2-CB':'distance protection (21)','F3-CB1':'distance protection (21)','F3-CB2':'distance protection (21)','G33-2':'overcurrent (51)','T3-CB':'T3 differential (87T)','T4-CB':'T4 differential (87T)'};
+function fault(id){const was=rd(id);S.sw[id]=false;log(`Fault at ${byId[id].label}: ${RELAY[id]||'overcurrent (51)'} tripped it at ${f1(Math.max(was.I*6,800),0)} A`,true);update(true)}
+
+/* ---------------- single-line diagram ---------------- */
+const SL={lines:[
+ ['L1-CB','M120 20V130','220'],['L2-CB','M220 20V130','220'],['T1-HV','M80 130H260','220'],['T1-HV','M170 130V196','220'],
+ ['A-CB','M170 262V275H120V350','132'],['B-CB','M170 275H220V350','132'],
+ ['BUS1','M70 350H780','132'],['BUS2','M70 440H780','132'],
+ ['A-BC','M95 350V440','132'],['B-BC','M250 350V440','132'],['C-BC','M610 350V440','132'],['D-BC','M760 350V440','132'],
+ ['F1-CB','M320 350V230','132'],['F2-CB','M420 440V560','132'],['F3-CB1','M520 350V395Q532 395 532 407V475H520','132'],['F3-CB2','M520 440V475','132'],['F3','M520 475V560','132'],
+ ['C-CB','M650 350V290H690V262','132'],['D-CB','M730 350V290H690','132'],
+ ['T2-LV','M690 196V120H900V200','33'],['G33','M880 200H1100','33'],
+ ['T3-HV','M940 200V239','33'],['T4-HV','M1060 200V239','33'],['T3-LV','M940 285V330','11'],['T4-LV','M1060 285V330','11'],['B11','M890 330H1160','11'],
+ ['Q1','M910 330V440','11'],['Q2','M970 330V440','11'],['Q3','M1030 330V440','11'],['Q4','M1090 330V440','11'],
+ ['AUX','M1140 330V377','11'],['LV','M1140 423V470','LV'],['LV','M1105 470H1175','LV'],['LV','M1140 470V505','LV'],['DC','M1140 535V570','DC'],['DC','M1105 570H1175','DC']],
+ cbs:[['L1-CB',120,80],['L2-CB',220,80],['GIS',170,165],['A-CB',120,310],['B-CB',220,310],['A-BC',95,395],['B-BC',250,395],['C-BC',610,395],['D-BC',760,395],
+  ['F1-CB',320,290],['F2-CB',420,490],['F3-CB1',520,375],['F3-CB2',520,458],['C-CB',650,320],['D-CB',730,320],['G33-2',900,160],['T3-CB',940,220],['T4-CB',1060,220],['Q1',910,385],['Q2',970,385],['Q3',1030,385],['Q4',1090,385]],
+ tx:[['T1',170,212,'220','132'],['T2',690,212,'132','33'],['T3',940,262,'33','11'],['T4',1060,262,'33','11'],['ACDB',1140,400,'11','LV']],
+ text:[[134,26,'Line L1',''],[234,26,'Line L2',''],[268,134,'220 kV GIS',''],[192,216,'T1 220/132 kV',''],[788,354,'132 kV Bus 1',''],[788,444,'132 kV Bus 2',''],
+  [320,222,'F1','m'],[420,576,'F2','m'],[520,576,'F3','m'],[712,216,'T2 132/33 kV',''],[990,194,'33 kV GIS bus','m'],[962,266,'T3 33/11 kV',''],[1082,266,'T4 33/11 kV',''],[826,334,'11 kV bus',''],
+  [910,458,'Q1','m'],[970,458,'Q2','m'],[1030,458,'Q3','m'],[1090,458,'Q4','m'],[1108,462,'415 V ACDB',''],[1160,524,'Battery',''],[1108,562,'DC board','']],
+ hits:[['TWR',120,20],['TWR',220,20],['GIS',268,130],['BUS1',600,350],['BUS2',600,440],['G33-1',990,200],['ACDB',1140,470],['BAT',1140,520],['DCDB',1140,570]]};
+let sldPaths=[];
+function buildSLD(){
+  const svg=$('sld');let h='';
+  SL.lines.forEach(([e,d,l],i)=>{h+=`<path d="${d}" fill="none" stroke="var(--off)" stroke-width="3" data-l="${i}"/><path d="${d}" fill="none" stroke-width="3" stroke-dasharray="7 11" stroke-linecap="round" data-f="${i}"/>`});
+  for(const [id,x,y,a,b] of SL.tx)h+=`<g class="hit" data-id="${id}"><circle cx="${x}" cy="${y-8}" r="15" fill="var(--bg)" stroke="${LV[a]}" stroke-width="2.5"/><circle cx="${x}" cy="${y+8}" r="15" fill="none" stroke="${LV[b]}" stroke-width="2.5"/></g>`;
+  for(const [id,x,y] of SL.cbs)h+=`<g class="cb" data-id="${id}" tabindex="0" role="button" aria-label="${esc((byId[id]||{label:id}).label)}"><rect x="${x-10}" y="${y-10}" width="20" height="20" rx="2"/><text x="${x+15}" y="${y+4}" class="t2">${id}</text></g>`;
+  for(const [id,x,y] of SL.hits)h+=`<g class="hit" data-id="${id}"><rect x="${x-14}" y="${y-8}" width="28" height="16" fill="transparent"/></g>`;
+  h+=`<path d="M1128 505h24v30h-24z" fill="none" stroke="var(--vdc)" stroke-width="2.5"/><path d="M1134 513h12M1137 521h6" stroke="var(--vdc)" stroke-width="2"/>`;
+  for(const [x,y,t,a] of SL.text)h+=`<text x="${x}" y="${y}" ${a==='m'?'text-anchor="middle"':''}>${t}</text>`;
+  h+=`<path d="M110 20l10-12 10 12M210 20l10-12 10 12" fill="none" stroke="var(--v220)" stroke-width="2"/>`;
+  for(const x of [320]){h+=`<path d="M${x-8} 238l8-12 8 12" fill="none" stroke="var(--v132)" stroke-width="2"/>`}
+  for(const x of [420,520]){h+=`<path d="M${x-8} 552l8 12 8-12" fill="none" stroke="var(--v132)" stroke-width="2"/>`}
+  for(const x of [910,970,1030,1090]){h+=`<path d="M${x-7} 432l7 10 7-10" fill="none" stroke="var(--v11)" stroke-width="2"/>`}
+  svg.innerHTML=h;
+  sldPaths=[...svg.querySelectorAll('[data-f]')].map(p=>({el:p,e:SL.lines[+p.dataset.f][0],l:SL.lines[+p.dataset.f][2],o:0}));
+  svg.querySelectorAll('.cb').forEach(g=>{const go=()=>{const id=g.dataset.id;toggle(id);select(id)};g.onclick=go;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});
+  svg.querySelectorAll('.hit').forEach(g=>g.onclick=()=>select(g.dataset.id));
+}
+function paintSLD(){
+  for(const p of sldPaths){const el=E[p.e];const on=el&&el.on&&el.P>0.001;p.el.style.stroke=on?LV[p.l]:'transparent';p.el.previousElementSibling.style.stroke=on?LV[p.l]:'var(--off)';p.el.previousElementSibling.style.opacity=on?.35:1}
+  document.querySelectorAll('#sld .cb').forEach(g=>{const id=g.dataset.id,c=S.sw[id];const r=g.querySelector('rect');const lv=(byId[id]||{lvl:'33'}).lvl;r.style.fill=c?LV[lv]:'var(--bg)';r.style.stroke=c?LV[lv]:'var(--bad)'});
+}
+function animSLD(dt){if(S.paused)return;for(const p of sldPaths){const el=E[p.e];if(!el||!el.on)continue;const f=Math.min(1.4,el.I/el.ir);p.o-=dt*(12+60*f);p.el.style.strokeDashoffset=p.o}}
+
+/* ---------------- tables, balance, kpis ---------------- */
+function buildTable(){
+  $('tb').innerHTML=comps.map(c=>`<tr data-id="${c.id}"><td><span class="dot" style="background:${LV[c.lvl]}"></span>${esc(c.label)}</td><td>${esc(KIND[c.kind]||c.kind)}</td><td>${LVN[c.lvl]}</td><td data-s></td><td class="n" data-i></td><td class="n" data-p></td></tr>`).join('');
+  $('tb').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>{select(tr.dataset.id);$('view').scrollIntoView({behavior:'smooth',block:'center'})});
+}
+function paintTable(){
+  const q=$('q').value.trim().toLowerCase();
+  $('tb').querySelectorAll('tr').forEach(tr=>{const c=byId[tr.dataset.id],r=rd(c.id),st=status(c);tr.hidden=q&&!(c.label+' '+(KIND[c.kind]||'')).toLowerCase().includes(q);
+    tr.querySelector('[data-s]').innerHTML=`<span class="pill ${scls(st)}">${esc(st)}</span>`;tr.querySelector('[data-i]').textContent=f1(r.I,0);tr.querySelector('[data-p]').textContent=f1(r.P,r.P<1&&r.P>0?3:1)});
+}
+function paintKPI(){
+  const P=R.P;$('k-in').textContent=f1(P.IN,1);$('k-out').textContent=f1(R.deliv,1);$('k-loss').textContent=f1(R.loss,2);$('k-lossp').textContent='MW · '+f1(P.IN?R.loss/P.IN*100:0,2)+' %';
+  $('k-t1').textContent=f1(R.ld1*100,0);$('k-t2').textContent=f1(R.ld2*100,0);$('k-v').textContent=f1(R.V132,1);$('k-f').textContent=f1(P.IN?50+(Math.random()-.5)*.04:0,2);
+  const open=comps.filter(c=>c.sw&&!S.sw[c.id]);const dead=['F1-CB','F2-CB','F3','Q1','Q2','Q3','Q4'].filter(k=>!(E[k]&&E[k].on));
+  $('headline').innerHTML=P.IN>0?`<b>${f1(P.IN,1)} MW</b> coming in on 220 kV, <b>${f1(R.deliv,1)} MW</b> going out on ${7-dead.length} of 7 feeders. `+(open.length?`<b style="color:var(--bad)">${open.length} breaker${open.length>1?'s':''} open</b>${dead.length?' · '+dead.length+' feeder'+(dead.length>1?'s':'')+' without supply':''}.`:'All breakers closed.'):'<b style="color:var(--bad)">Substation de-energised</b>: no path from the 220 kV line. Station running on battery.';
+  // balance
+  const parts=[['F1',P['F1-CB'],'#f07b2a'],['F2',P['F2-CB'],'#d4621a'],['F3',P.F3,'#b85412'],['11 kV feeders',P.Q1+P.Q2+P.Q3+P.Q4,'#d9a514'],['Station supply',R.aux,'#8b98a5'],['Losses',R.loss,'#e5484d']];
+  const tot=parts.reduce((a,p)=>a+p[1],0)||1;
+  $('bal').innerHTML=parts.filter(p=>p[1]>0).map(p=>`<div style="width:${p[1]/tot*100}%;background:${p[2]}">${p[1]/tot>.07?esc(p[0]):''}</div>`).join('')||'<div style="width:100%;background:var(--off)">No power flowing</div>';
+  $('balk').innerHTML=parts.map(p=>`<div><i style="background:${p[2]}"></i>${p[0]}: <b>${f1(p[1],p[1]<1?2:1)} MW</b> (${f1(p[1]/tot*100,1)} %)</div>`).join('');
+  $('balh').textContent=P.IN>0?`${f1(R.deliv/P.IN*100,1)} % of incoming power reaches the feeders`:'No power is flowing';
+  $('baltxt').textContent=P.IN>0?`Of ${f1(P.IN,1)} MW taken from the 220 kV line, ${f1(R.loss,2)} MW is lost in the transformers and conductors and ${f1(R.aux*1000,0)} kW runs the station itself.`:'Close a line breaker, the GIS breaker and a T1 bay to restore supply.';
+  // labels
+  for(const id in labelEls){const c=byId[id],r=rd(id),st=status(c);const d=labelEls[id];d.classList.toggle('off',scls(st)!=='ok');
+    d.innerHTML=`${esc(c.label)}<small>${c.kind==='transformer'?f1(r.P,1)+' MW · '+f1((id==='T1'?R.ld1:id==='T2'?R.ld2:(rd(id).on?R.ld3:0))*100,0)+' %':c.id==='BAT'?(R.on.B11?'Float charge':'Discharging · '+f1(battSoc,0)+' %'):c.sw?esc(st.split(',')[0])+' · '+f1(r.I,0)+' A':f1(r.I,0)+' A'}</small>`}
+}
+function paintTrend(){
+  const svg=$('trend');const w=svg.clientWidth||600,h=120;if(hist.length<2)return;
+  const mx=Math.max(10,...hist)*1.1;const pts=hist.map((v,i)=>`${(i/(180-1))*w},${h-6-(v/mx)*(h-20)}`).join(' ');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  svg.innerHTML=`<line x1="0" x2="${w}" y1="${h-6}" y2="${h-6}" stroke="var(--line)"/><polyline points="${pts}" fill="none" stroke="var(--v220)" stroke-width="2"/><text x="${w-4}" y="14" text-anchor="end" font-size="12" fill="var(--mute)">${f1(hist[hist.length-1],1)} MW now · max ${f1(Math.max(...hist),1)}</text>`;
+}
+let lastWired=null;
+// ---- surface textures: world-space (triplanar) detail on every untextured material; shapes and UVs untouched ----
+let texTick=1;const TEX={};
+function tileNoise(N,seed,oct){let r=seed;const rnd=()=>((r=Math.imul(r^r>>>15,2246822507)+0x9e3779b9|0)>>>0)/4294967296;
+  const out=new Float32Array(N*N);let amp=1,tot=0;
+  for(let o=0;o<oct;o++){const P=4<<o,g=new Float32Array(P*P);for(let i=0;i<P*P;i++)g[i]=rnd();
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){const fx=x/N*P,fy=y/N*P,x0=fx|0,y0=fy|0,tx=fx-x0,ty=fy-y0,sx=tx*tx*(3-2*tx),sy=ty*ty*(3-2*ty);
+      const a=g[y0*P+x0],b=g[y0*P+(x0+1)%P],c=g[((y0+1)%P)*P+x0],d=g[((y0+1)%P)*P+(x0+1)%P];out[y*N+x]+=amp*((a+(b-a)*sx)*(1-sy)+(c+(d-c)*sx)*sy)}
+    tot+=amp;amp*=.55}
+  for(let i=0;i<N*N;i++)out[i]/=tot;return out}
+function makeDetail(kind){
+  const N=256,cv=document.createElement('canvas');cv.width=cv.height=N;const cx=cv.getContext('2d'),im=cx.createImageData(N,N);
+  const A=tileNoise(N,kind.length*977+13,6),B=tileNoise(N,kind.length*131+7,4);let r=kind.length*7919;const rnd=()=>((r=Math.imul(r^r>>>13,1274126177)+1013904223|0)>>>0)/4294967296;
+  let sp=null;if(kind==='metal'){ // galvanising spangle: flat crystal cells of slightly different brightness
+    const K=70,pts=[];for(let i=0;i<K;i++)pts.push([rnd()*N,rnd()*N,rnd()]);sp=new Float32Array(N*N);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){let bd=1e9,bv=0;for(const p of pts){let dx=Math.abs(x-p[0]),dy=Math.abs(y-p[1]);dx=Math.min(dx,N-dx);dy=Math.min(dy,N-dy);const d=dx*dx+dy*dy;if(d<bd){bd=d;bv=p[2]}}sp[y*N+x]=bv}}
+  const C=tileNoise(N,kind.length*53+29,3),col=new Float32Array(N);{const P=48,g0=[];for(let i=0;i<P;i++)g0.push(rnd());for(let x=0;x<N;x++){const fx=x/N*P,x0=fx|0,t=fx-x0,u=t*t*(3-2*t);col[x]=g0[x0]+(g0[(x0+1)%P]-g0[x0])*u}}
+  const grime=new Float32Array(N*N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x,st=Math.max(0,col[x]-.55)*2.2*(.4+.6*C[((y>>2)%N)*N+x]);grime[i]=Math.min(1,Math.max(0,(C[i]-.48)*2.4)+st)}
+  for(let i=0;i<N*N;i++){let a=A[i],b=B[i],g=rnd();let alb,rough;
+    if(kind==='metal'){alb=.5+.55*(a-.5)+.22*(sp[i]-.5)+.06*(g-.5);rough=.5+.8*(b-.5)+.15*(sp[i]-.5)}
+    else if(kind==='concrete'){alb=.5+.9*(a-.5)+.18*(g-.5)-(g>.985?.35:0);rough=.5+.5*(b-.5)}
+    else if(kind==='dark'){alb=.5+.6*(a-.5)+.25*(g-.5);rough=.5+.6*(b-.5)}
+    else {alb=.5+.45*(a-.5)+.05*(g-.5);rough=.5+.7*(b-.5)}
+    const o=i*4;im.data[o]=Math.max(0,Math.min(255,alb*255));im.data[o+1]=Math.max(0,Math.min(255,rough*255));im.data[o+2]=Math.max(0,Math.min(255,grime[i]*255));im.data[o+3]=255}
+  cx.putImageData(im,0,0);const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t}
+// strength: albedo contrast, roughness swing, metres per tile
+// matched to the site photos (D:/SIEMENS_ENERGY/Photos_&_Videos): matte weathered galvanised steel with brown grime,
+// stained concrete/plaster, glazed dark porcelain, pebble-grey painted GIS enclosures
+// [albedo contrast, roughness swing, metres per tile, grime amount, roughness bias, grime tint]
+const TEX_KIND={metal:[.26,.45,1.6,.38,1.22,[.78,.68,.55]],concrete:[.3,.3,3,.55,1.05,[.55,.6,.55]],dark:[.3,.5,.7,.15,.85,[.7,.6,.5]],paint:[.1,.35,1.4,.14,1,[.8,.78,.72]]};
+function texKind(m,o){const n=(m.name||'').toLowerCase(),c=m.color.clone().convertLinearToSRGB(),h={};c.getHSL(h);
+  if(/concrete/.test(n))return 'concrete';if(o&&o.userData.cid==='GIS'&&(m.metalness>=.25||m.isMeshPhysicalMaterial))return 'paint';if(/glass/.test(n))return 'paint';
+  if(h.l<.14)return 'dark';if(m.metalness>=.25||(h.s<.14&&h.l>.3))return h.s<.14&&m.metalness<.12&&m.roughness>.8?'concrete':'metal';return 'paint'}
+function applySurfaceTextures(){
+  if(!scene)return;const TRX=new Set(['T1','T2','T3','T4']); // power transformers keep their original colours
+  scene.traverse(o=>{if(!o.isMesh||!o.material)return;
+    let ids=o.userData.cids?o.userData.cids.filter(Boolean):(o.userData.cid?[o.userData.cid]:[]);for(let p=o.parent;!ids.length&&p;p=p.parent)if(p.userData&&p.userData.cid)ids=[p.userData.cid];
+    if(ids.length&&ids.every(i=>TRX.has(i)))return;
+    for(const m of [].concat(o.material)){
+    if(m.userData.tri||m.map||!m.isMeshStandardMaterial||!m.color)continue;m.userData.tri=1;
+    const k=texKind(m,o),[amp,ramp,tile,gr,rb,tint]=TEX_KIND[k];TEX[k]=TEX[k]||makeDetail(k);
+    m.onBeforeCompile=sh=>{sh.uniforms.triMap={value:TEX[k]};sh.uniforms.triP={value:new THREE.Vector3(amp,ramp,1/tile)};sh.uniforms.triG={value:new THREE.Vector4(tint[0],tint[1],tint[2],gr)};sh.uniforms.triRB={value:rb};
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTriP;varying vec3 vTriN;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nmat4 triM=modelMatrix;\n#ifdef USE_INSTANCING\ntriM=modelMatrix*instanceMatrix;\n#endif\nvTriP=(triM*vec4(transformed,1.0)).xyz;vTriN=normalize(mat3(triM)*objectNormal);');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D triMap;uniform vec3 triP;uniform vec4 triG;uniform float triRB;varying vec3 vTriP;varying vec3 vTriN;\nvec4 triS(){vec3 w=pow(abs(normalize(vTriN)),vec3(4.0));w/=w.x+w.y+w.z;vec3 p=vTriP*triP.z;return texture2D(triMap,p.zy)*w.x+texture2D(triMap,p.zx)*w.y+texture2D(triMap,p.xy)*w.z;}')
+        .replace('#include <color_fragment>','#include <color_fragment>\nvec4 triT=triS();diffuseColor.rgb*=1.0+triP.x*(triT.r*2.0-1.0);diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*triG.rgb,triG.a*triT.b);')
+        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*triRB*(1.0+triP.y*(triT.g*2.0-1.0)),0.04,1.0);')};
+    m.customProgramCacheKey=()=>'tri';m.needsUpdate=true}})}
+// ---- overload protection: demand above 85 % trips every breaker and the equipment arcs ----
+const TRIP_AT=85;let tripped=false,needRestart=false,sparks=null,emitters=[],emitT=0;
+function overloadTrip(){
+  if(S.load<=TRIP_AT){tripped=false;return}
+  const closed=comps.filter(c=>c.sw&&S.sw[c.id]);if(!closed.length)return;
+  for(const c of closed)S.sw[c.id]=false;
+  if(!tripped)log(`Overload: demand ${S.load}% is above ${TRIP_AT}%. Protection tripped all ${closed.length} breakers. Press Restart station to bring it back.`,true);
+  tripped=true;needRestart=true;burstSparks();
+}
+function burstSparks(){
+  if(!scene)return;
+  if(!sparks){const N=6000,g=new THREE.BufferGeometry();
+    sparks={N,pos:new Float32Array(N*3),col:new Float32Array(N*3),vel:new Float32Array(N*3),life:new Float32Array(N),next:0};
+    sparks.pos.fill(-999);g.setAttribute('position',new THREE.BufferAttribute(sparks.pos,3));g.setAttribute('color',new THREE.BufferAttribute(sparks.col,3));
+    const cv=document.createElement('canvas');cv.width=cv.height=32;const cx=cv.getContext('2d'),gr=cx.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'#fff');gr.addColorStop(.35,'rgba(255,255,255,.8)');gr.addColorStop(1,'rgba(255,255,255,0)');cx.fillStyle=gr;cx.fillRect(0,0,32,32);
+    const m=new THREE.PointsMaterial({size:.38,map:new THREE.CanvasTexture(cv),vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});m.userData.lin=1;
+    sparks.obj=new THREE.Points(g,m);sparks.obj.frustumCulled=false;scene.add(sparks.obj)}
+  emitters=[];for(const c of comps){if(!/^(breaker|ct|transformer|arrester|isolator|gis)$/.test(c.kind))continue;
+    for(const p of c.parts){const b=p.b;emitters.push(V3((b[0]+b[3])/2,b[4],(b[2]+b[5])/2))}}
+  emitT=3.2;for(const e of emitters)emitSpark(e,28);
+}
+function emitSpark(at,n){const s=sparks;for(let k=0;k<n;k++){const i=s.next;s.next=(s.next+1)%s.N;
+  s.pos[i*3]=at.x+(Math.random()-.5)*.3;s.pos[i*3+1]=at.y+(Math.random()-.5)*.3;s.pos[i*3+2]=at.z+(Math.random()-.5)*.3;
+  const a=Math.random()*Math.PI*2,u=Math.random()*2.2+.6,up=Math.random()*3.2+.5;s.vel[i*3]=Math.cos(a)*u;s.vel[i*3+1]=up;s.vel[i*3+2]=Math.sin(a)*u;s.life[i]=.5+Math.random()*.9}}
+function stepSparks(dt){
+  if(!sparks)return;const s=sparks;
+  if(emitT>0){emitT-=dt;for(const e of emitters)if(Math.random()<dt*12)emitSpark(e,5+(Math.random()*8|0))}
+  for(let i=0;i<s.N;i++){if(s.life[i]<=0){s.pos[i*3+1]=-999;continue}
+    s.life[i]-=dt;s.vel[i*3+1]-=9.8*dt;s.pos[i*3]+=s.vel[i*3]*dt;s.pos[i*3+1]+=s.vel[i*3+1]*dt;s.pos[i*3+2]+=s.vel[i*3+2]*dt;
+    if(s.pos[i*3+1]<0){s.pos[i*3+1]=0;s.vel[i*3+1]*=-.3;s.vel[i*3]*=.5;s.vel[i*3+2]*=.5}
+    const h=Math.max(0,Math.min(1,s.life[i]/1.1));s.col[i*3]=2.4*h+.3;s.col[i*3+1]=(1+.9*h)*h;s.col[i*3+2]=.5*h*h}
+  s.obj.geometry.attributes.position.needsUpdate=true;s.obj.geometry.attributes.color.needsUpdate=true}
+function restartStation(){ // after an overload: back to normal running
+  S.auto=true;$('auto').checked=true;S.load=Math.round(dayCurve(simT)*100);$('load').value=S.load;$('loadv').textContent=S.load+'%';
+  for(const c of comps)if(c.sw)S.sw[c.id]=true;tripped=false;needRestart=false;
+  emitT=0;if(sparks)sparks.life.fill(0);
+  log(`Station restarted: demand back to ${S.load}% on the daily curve, all breakers closed`);update(true)}
+function update(force){
+  overloadTrip();simulate();{const rb=$('restart');if(rb)rb.style.display=needRestart?'':'none'}
+  const sig=JSON.stringify(S.sw);if(force||sig!==lastWired){lastWired=sig;if(wireObjs.length)paintWires();paintSLD()}
+  paintKPI();paintTable();card();snap();
+}
+function snap(){window.claude?.hot?.snapshot?.(()=>({sw:S.sw,load:S.load,auto:S.auto,sel:S.sel,lab:S.labels}))}
+
+/* ---------------- boot ---------------- */
+function bind(){
+  $('load').oninput=e=>{S.load=+e.target.value;S.auto=false;$('auto').checked=false;$('loadv').textContent=S.load+'%';update()};
+  $('auto').onchange=e=>{S.auto=e.target.checked;snap()};
+  $('pause').onclick=()=>{S.paused=!S.paused;$('pause').textContent=S.paused?'Resume flow':'Pause flow'};
+  $('restart').onclick=restartStation;
+  $('resetall').onclick=()=>{if(S.load<=TRIP_AT)needRestart=false;for(const c of comps)if(c.sw)S.sw[c.id]=true;log('All breakers closed by operator');update(true)};
+  document.querySelectorAll('#vbar [data-v]').forEach(b=>b.onclick=()=>view(b.dataset.v));
+  $('tl').onclick=()=>{S.labels=!S.labels;$('tl').textContent='Labels: '+(S.labels?'on':'off');$('labels').style.display=S.labels?'':'none';snap()};
+  $('q').oninput=paintTable;
+  for(const k of ['r-t1','r-t2','r-t3','r-f1','r-f2','r-f3','r-q'])$(k).oninput=()=>update();
+}
+function tick(){
+  const now=performance.now();
+  simT+=60; // one simulated minute per real second
+  jitter=Math.min(1.03,Math.max(.97,jitter+(Math.random()-.5)*.004));
+  if(S.auto){S.load=Math.round(dayCurve(simT)*100);$('load').value=S.load;$('loadv').textContent=S.load+'%'}
+  $('clock').textContent=hhmm(simT);
+  if(R.on&&!R.on.B11)battSoc=Math.max(0,battSoc-100/(8*60));else battSoc=Math.min(100,battSoc+0.5);
+  update();hist.push(R.P.IN);if(hist.length>180)hist.shift();paintTrend();
+}
+let lastA=performance.now();
+function animLoop(t){const dt=Math.min(.1,(t-lastA)/1000);lastA=t;animSLD(dt);requestAnimationFrame(animLoop)}
+function start(d){
+  if(d){Object.assign(S,{load:d.load??80,auto:d.auto??true,labels:d.lab??true});if(d.sw)Object.assign(S.sw,d.sw);if(d.sel)S.sel=d.sel}
+  $('load').value=S.load;$('auto').checked=S.auto;$('loadv').textContent=S.load+'%';
+  bind();buildSLD();buildTable();
+  log('Twin started: all bays in service');update(true);
+  if(S.sel)select(S.sel);
+  setInterval(tick,1000);requestAnimationFrame(animLoop);
+  try{if(!window.THREE)throw new Error('3D library did not load');initThree();loadEquipment();linearize();loadTransformers();loadGantries();loadGIS220();loadGisPipes();loadStrings();paintWires();embedInit();if(S.sel)select(S.sel);requestAnimationFrame(frame)}
+  catch(err){$('loading').textContent='3D view unavailable here ('+err.message+'). The diagram and readings below still work.'}
+}
+fetch('twin-data.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
+  comps=d.components;wires=d.wires;strings=d.strings||[];addEndGantryStrings();lineGantryJumpers();snapToStrings();ctStuds();gisRewire();
+  for(const k of ['T3','T4'])comps.push({id:k+'-CB',label:'33 kV breaker to '+k,kind:'breaker',lvl:'33',fn:'Breaker in GIS panel board 1 that feeds 33/11 kV transformer '+k+'.',sw:true,parts:[],host:'G33-1'});
+  for(let i=1;i<=4;i++)comps.push({id:'Q'+i,label:'11 kV feeder Q'+i+' breaker',kind:'breaker',lvl:'11',fn:'Breaker in the 11 kV switchboard feeding 11 kV cable feeder Q'+i+', supplied by '+(i<3?'T3':'T4')+' through the 11 kV bus.',sw:true,parts:[],host:i<3?'T3':'T4'});
+  for(const c of comps){byId[c.id]=c;if(c.sw)S.sw[c.id]=true}
+  const h=window.claude?.hot;if(h?.ready)h.ready(start);else start(h?.data);
+}).catch(err=>{$('loading').textContent='Could not load the yard data ('+err.message+').';$('headline').textContent='Data failed to load.'});
+}
+</script>
+</body>
+</html>
