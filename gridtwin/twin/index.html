@@ -741,6 +741,55 @@ function wireTube(v){const q=v.filter((p,i)=>i===0||p.distanceToSquared(v[i-1])>
 function paintWires(){for(const w of wireObjs){const el=E[w.e];w.line.material.color.set(el&&el.on&&el.P>0.001?'#d4d9de':'#4a535a').convertSRGBToLinear();w.line.material.opacity=1}}
 
 /* ---------------- selection & card ---------------- */
+// ---- street lights along the yard roads and gates where the roads meet the fence (added objects only) ----
+function loadRoadLights(){
+  const lin=c=>new THREE.Color(c).convertSRGBToLinear();
+  const mat=(c,o)=>{const m=new THREE.MeshStandardMaterial(Object.assign({color:lin(c),roughness:.5,metalness:.6},o||{}));m.userData.lin=1;m.userData.tri=1;return m};
+  const g0=new THREE.Group();g0.name='RoadLightsAndGates';scene.add(g0);
+  const steel=mat('#9aa3a8'),dark=mat('#3d4347',{roughness:.6}),conc=mat('#a9a69e',{roughness:.95,metalness:0});
+  const lampM=new THREE.MeshStandardMaterial({color:lin('#fff6dc'),emissive:lin('#fff0c2'),emissiveIntensity:.9,roughness:.3});lampM.userData.lin=lampM.userData.tri=1;
+  // keep clear of equipment and overhead conductors (data coords)
+  const boxes=[];for(const c of comps)for(const p of c.parts)if(p.b)boxes.push(p.b);
+  const pts=[];for(const w of wires)for(const q of w.p)pts.push(q);
+  const clear=(x,z)=>boxes.every(b=>x<b[0]-1.4||x>b[3]+1.4||z<b[2]-1.4||z>b[5]+1.4)&&pts.every(q=>Math.hypot(q[0]-x,q[2]-z)>2.2||q[1]>11);
+  const placed=[];
+  // street light (style of a modern metal lamp post): dark grey two-stage pole, collar, slim swept arm, flat LED head
+  const H=9,poleM=mat('#3d4347',{roughness:.42,metalness:.65}),headM=mat('#33383c',{roughness:.4,metalness:.6});
+  const lathe=(pr,seg)=>new THREE.LatheGeometry(pr.map(([r,y])=>new THREE.Vector2(r,y)),seg||20);
+  const poleG=lathe([[0,0],[.17,0],[.17,.08],[.15,.1],[.15,.62],[.12,.68],[.11,.75],[.1,4.1],[.125,4.12],[.125,4.3],[.08,4.34],[.072,H-.02],[0,H]]);
+  const arm=new THREE.CatmullRomCurve3([new THREE.Vector3(0,H-.35,0),new THREE.Vector3(0,H-.02,0),new THREE.Vector3(.12,H+.12,0),new THREE.Vector3(.9,H+.36,0),new THREE.Vector3(2.15,H+.62,0)],false,'catmullrom',.2);
+  const armG=new THREE.TubeGeometry(arm,40,.042,12,false);
+  const headShape=new THREE.Shape();headShape.moveTo(0,-.13);headShape.lineTo(.62,-.17);headShape.quadraticCurveTo(.98,-.16,1.0,0);headShape.quadraticCurveTo(.98,.16,.62,.17);headShape.lineTo(0,.13);headShape.quadraticCurveTo(-.06,0,0,-.13);
+  const headG=new THREE.ExtrudeGeometry(headShape,{depth:.05,bevelEnabled:true,bevelThickness:.018,bevelSize:.018,bevelSegments:3,curveSegments:12});headG.rotateX(Math.PI/2);headG.translate(0,.05,0);
+  const lensShape=new THREE.Shape();lensShape.moveTo(.08,-.1);lensShape.lineTo(.6,-.12);lensShape.quadraticCurveTo(.86,-.11,.88,0);lensShape.quadraticCurveTo(.86,.11,.6,.12);lensShape.lineTo(.08,.1);lensShape.lineTo(.08,-.1);
+  const lensG=new THREE.ShapeGeometry(lensShape,10);lensG.rotateX(Math.PI/2);
+  const footG=new THREE.CylinderGeometry(.32,.36,.12,20);
+  const light=(x,z,dir)=>{placed.push([x,z]); // dir: unit vector (data coords) pointing from the pole over the road
+    const g=new THREE.Group();
+    const ft=new THREE.Mesh(footG,conc);ft.position.y=.06;const p=new THREE.Mesh(poleG,poleM);p.position.y=.12;const am=new THREE.Mesh(armG,poleM);am.position.y=.12;
+    const head=new THREE.Group();const hb=new THREE.Mesh(headG,headM);const ln=new THREE.Mesh(lensG,lampM);ln.position.y=-.035;head.add(hb,ln);
+    head.position.set(2.1,H+.12+.62,0);head.rotation.z=.2;
+    g.add(ft,p,am,head);for(const m of [p,am,hb])m.castShadow=true;ft.receiveShadow=true;
+    g.position.copy(V3(x,0,z));g.rotation.y=Math.atan2(dir[1],dir[0]);g0.add(g)};
+  let n=0;
+  // north-south road: centre x 0, z -48.2 .. 81.2 ; lights on alternating sides every ~16 m
+  for(let z=-40,i=0;z<=76;z+=16,i++){const side=i%2?1:-1,x=side*4.6;if(clear(x,z)){light(x,z,[-side,0]);n++}}
+  // east-west road: centre z -47, x -42.7 .. 42.7
+  for(let x=-38,i=0;x<=38;x+=16,i++){if(Math.abs(x)<5)continue;const side=i%2?1:-1,z=-47+side*4.6;if(clear(x,z)){light(x,z,[0,-side]);n++}}
+  // gates where the roads end at the fence: two posts and two mesh leaves (closed)
+  const leafM=new THREE.MeshStandardMaterial({color:lin('#b4bcc0'),metalness:.6,roughness:.45,transparent:true,opacity:.5,side:THREE.DoubleSide});leafM.userData.lin=leafM.userData.tri=1;
+  const gate=(cx,cz,alongX)=>{const g=new THREE.Group();const W=7.2,Hh=2.4;
+    for(const s of [-1,1]){const post=new THREE.Mesh(new THREE.BoxGeometry(.28,Hh+.5,.28),steel);post.position.set(s*(W/2+.15),(Hh+.5)/2,0);post.castShadow=true;g.add(post);
+      const cap=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),steel);cap.position.set(s*(W/2+.15),Hh+.6,0);g.add(cap);
+      const lf=new THREE.Group();const panel=new THREE.Mesh(new THREE.PlaneGeometry(W/2-.12,Hh-.25),leafM);panel.position.set(0,Hh/2+.05,0);lf.add(panel);
+      for(const [w,h,x,y] of [[W/2-.06,.07,0,Hh-.05],[W/2-.06,.07,0,.15],[.07,Hh-.1,-(W/4-.03),Hh/2+.05],[.07,Hh-.1,W/4-.03,Hh/2+.05],[.05,Hh-.1,0,Hh/2+.05]]){const bar=new THREE.Mesh(new THREE.BoxGeometry(w,h,.06),steel);bar.position.set(x,y,0);bar.castShadow=true;lf.add(bar)}
+      lf.position.x=s*W/4;g.add(lf)}
+    const sign=new THREE.Mesh(new THREE.BoxGeometry(.9,.6,.03),mat('#d9a520',{metalness:.1}));sign.position.set(0,1.4,.06);g.add(sign);
+    g.position.copy(V3(cx,0,cz));if(!alongX)g.rotation.y=Math.PI/2;g0.add(g)};
+  gate(0,82.6,true);gate(-45.2,-47,false);gate(45.4,-47,false);
+  // a light beside each gate
+  for(const [x,z,d] of [[5.2,79,[-1,0]],[-41.5,-51.5,[0,1]],[41.5,-51.5,[0,1]]])if(clear(x,z)&&placed.every(p=>Math.hypot(p[0]-x,p[1]-z)>8))light(x,z,d);
+}
 function embedInit(){
   if(!new URLSearchParams(location.search).has('embed')||window.parent===window)return;
   document.body.classList.add('embed');S.auto=true;
@@ -980,7 +1029,7 @@ function start(d){
   log('Twin started: all bays in service');update(true);
   if(S.sel)select(S.sel);
   setInterval(tick,1000);requestAnimationFrame(animLoop);
-  try{if(!window.THREE)throw new Error('3D library did not load');initThree();loadEquipment();linearize();loadTransformers();loadGantries();loadGIS220();loadGisPipes();loadStrings();paintWires();embedInit();if(S.sel)select(S.sel);requestAnimationFrame(frame)}
+  try{if(!window.THREE)throw new Error('3D library did not load');initThree();loadEquipment();linearize();loadTransformers();loadGantries();loadGIS220();loadGisPipes();loadStrings();paintWires();loadRoadLights();embedInit();if(S.sel)select(S.sel);requestAnimationFrame(frame)}
   catch(err){$('loading').textContent='3D view unavailable here ('+err.message+'). The diagram and readings below still work.'}
 }
 fetch('twin-data.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
